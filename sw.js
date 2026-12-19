@@ -1,8 +1,8 @@
 // Offline support: cache the app shell (engine included). Puzzles from Lichess are cached by the app itself.
-const CACHE = 'gambit-v2';
+const CACHE = 'gambit-v6';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'board.js', 'engine.js', 'coach.js', 'play.js', 'train.js', 'puzzles.js', 'store.js', 'ui.js',
-  'openings.js', 'middlegame.js', 'endgame.js', 'puzzledata.js', 'pieces.js', 'chess.js', 'stockfish-18-lite-single.js', 'stockfish-18-lite-single.wasm',
-  'manifest.json', 'offline-500.txt', 'offline-700.txt', 'offline-900.txt', 'offline-1100.txt', 'offline-1300.txt', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
+  'openings.js', 'middlegame.js', 'endgame.js', 'puzzledata.js', 'pieces.js', 'chars.js', 'textures.js', 'teach.js', 'lessonui.js', 'chess.js', 'stockfish-18-lite-single.js', 'stockfish-18-lite-single.wasm',
+  'manifest.json', 'offline-500.txt', 'offline-700.txt', 'offline-900.txt', 'offline-1100.txt', 'offline-1300.txt', 'icon-192.png', 'icon-512.png', 'icon-1024.png', 'icon-maskable-512.png', 'favicon-32.png', 'apple-touch-icon.png', 'knight-smoke.js', 'knight.webp', 'smoke.webp'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {

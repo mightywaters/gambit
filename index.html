@@ -11,17 +11,21 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Gambit">
 <link rel="manifest" href="manifest.json">
-<link rel="icon" href="icon-192.png">
+<link rel="icon" href="favicon-32.png" sizes="32x32">
+<link rel="icon" href="icon-192.png" sizes="192x192">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+<div id="app">
 <header class="topbar">
   <button id="back" class="icon-btn" aria-label="Back">‹</button>
   <div id="title">Gambit</div>
   <button id="share" class="icon-btn" aria-label="Share">↗</button>
 </header>
 <main id="main"></main>
+</div>
+<script src="knight-smoke.js"></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

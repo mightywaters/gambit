@@ -2,11 +2,15 @@
 import { h, modal, toast, lineChart } from './ui.js';
 import { S, save, load, resetAll } from './store.js';
 import { Engine } from './engine.js';
-import { Board, BOARD_THEMES, applyBoardTheme, applyPieceSet, pieceImg } from './board.js';
+import { Board, BOARD_THEMES, BOARD_GROUPS, applyBoardTheme, applyPieceSet, pieceImg, themeOf, texStyle } from './board.js';
+import { CHAR_SETS, WHITE_COLORS, BLACK_COLORS } from './chars.js';
+import { TEXTURE_NAMES } from './textures.js';
+import { canVibrate } from './ui.js';
 import { PIECE_SETS } from './pieces.js';
 import { playSetup, playView, reviewView } from './play.js';
 import { openingsHome, openingView, openingLine, middleHome, lessonView, endHome, endgameView, drillView, puzzlesHome, puzzleView } from './train.js';
 import { THEME_NAMES } from './puzzles.js';
+import { SPEEDS } from './lessonui.js';
 
 load();
 const st = S();
@@ -15,10 +19,24 @@ engine.ready.catch(() => toast('The chess engine could not start on this browser
 
 function applySettings() {
   const s = st.settings;
-  applyBoardTheme(s.boardTheme); applyPieceSet(s.pieceSet);
+  applyBoardTheme(s.boardTheme, s.customBoard, s.boardStrength ?? 1);
+  applyPieceSet(s.pieceSet, { colors: { w: s.pieceColorW, b: s.pieceColorB }, react: s.reactFaces !== false });
+  document.documentElement.style.setProperty('--pc-size', { small: '78%', normal: '88%', large: '97%' }[s.pieceSize || 'normal']);
   document.documentElement.dataset.theme = s.appTheme;
   document.documentElement.classList.toggle('big-text', !!s.bigText);
+  applyUpright();
 }
+// Keep the app upright when the phone turns sideways.
+function applyUpright() {
+  const on = st.settings.upright !== false; const root = document.documentElement;
+  if (on && screen.orientation && screen.orientation.lock) screen.orientation.lock('portrait').catch(() => { });
+  const land = window.matchMedia('(orientation: landscape)').matches && Math.min(innerWidth, innerHeight) < 600;
+  const ang = (screen.orientation && typeof screen.orientation.angle === 'number') ? screen.orientation.angle : (window.orientation || 0);
+  root.classList.toggle('rot-l', on && land && !(ang === 270 || ang === -90));
+  root.classList.toggle('rot-r', on && land && (ang === 270 || ang === -90));
+}
+window.addEventListener('resize', () => applyUpright());
+if (screen.orientation) screen.orientation.addEventListener('change', () => applyUpright());
 applySettings();
 
 // ── Router ──
@@ -70,7 +88,7 @@ function homeView(root) {
         h('div', {}, h('div', { class: 'muted small' }, 'Rating'), h('div', { class: 'big-num' }, st.rating)),
         h('div', {}, h('div', { class: 'muted small' }, 'Puzzles'), h('div', { class: 'big-num' }, st.puzzleRating)),
         h('div', {}, h('div', { class: 'muted small' }, 'Blunders/game'), h('div', { class: 'big-num' }, recentBl))),
-      h('div', { class: 'goal' }, h('div', { class: 'goal-bar' }, h('div', { style: { width: Math.min(100, Math.max(4, (st.rating - 400) / 6)) + '%' } })), h('div', { class: 'muted small' }, toGoal ? `${toGoal} points to your goal of 1000` : 'You reached 1000! Set your sights on 1200.'))),
+      h('div', { class: 'goal' }, h('div', { class: 'goal-bar' }, h('div', { style: { width: Math.min(100, Math.max(4, (st.rating - 400) / 6)) + '%' } })), h('div', { class: 'muted small' }, toGoal ? `${toGoal} points to your goal of 1000` : '🏆 You reached 1000! Next goal: 1200.'))),
     st.current ? h('button', { class: 'btn primary big', onclick: () => ctx.go('play-game', { resume: true }) }, '▶ Resume your game') : null,
     h('div', { class: 'grid' },
       tile('🤖', 'Play the computer', 'With a live coach', 'play', 'hi'),
@@ -111,25 +129,76 @@ const catFor = k => ({ discoveredCheck: 'discoveredAttack', mateIn4: 'mateIn3' }
 function settingsView(root) {
   const s = st.settings;
   const set = (k, v) => { s[k] = v; save(); applySettings(); };
-  const sw = h('div', { class: 'swatches' });
-  const drawSw = () => { sw.innerHTML = ''; for (const [id, t] of Object.entries(BOARD_THEMES)) sw.append(h('button', { class: 'swatch' + (s.boardTheme === id ? ' on' : ''), onclick: () => { set('boardTheme', id); drawSw(); preview(); }, title: t.name }, h('div', { class: 'sw-board', style: { background: `conic-gradient(${t.dark} 0 25%, ${t.light} 0 50%, ${t.dark} 0 75%, ${t.light} 0)`, backgroundSize: '50% 50%' } }), h('span', {}, t.name), t.note ? h('small', { class: 'muted' }, t.note) : null)); };
-  const ps = h('div', { class: 'piecesets' });
-  const drawPs = () => { ps.innerHTML = ''; for (const [id, p] of Object.entries(PIECE_SETS)) ps.append(h('button', { class: 'pset' + (s.pieceSet === id ? ' on' : ''), onclick: () => { set('pieceSet', id); drawPs(); preview(); } }, h('div', { class: 'pset-imgs' }, ['wK', 'wN', 'bQ', 'bP'].map(c => h('img', { src: pieceImg(id, c), alt: '' }))), h('span', {}, p.name))); };
+  const tog = (k, label, sub, onchange) => h('label', { class: 'toggle' }, h('input', { type: 'checkbox', checked: !!s[k], onchange: e => { set(k, e.target.checked); onchange && onchange(); } }), h('span', { class: 'tg' }), h('div', {}, h('b', {}, label), sub ? h('div', { class: 'muted small' }, sub) : null));
+  const seg = (k, opts, dflt) => h('div', { class: 'seg' }, opts.map(([v, l, small]) => h('button', { class: 'seg-btn' + ((s[k] ?? dflt) === v ? ' on' : ''), onclick: e => { set(k, v); [...e.currentTarget.parentNode.children].forEach(b => b.classList.remove('on')); e.currentTarget.classList.add('on'); } }, l, small ? h('small', {}, small) : null)));
+
+  // live preview board
   const prevEl = h('div', { class: 'prev-board' }); let pb;
   const preview = () => { if (!pb) { pb = new Board(prevEl, { coords: s.coords, movable: () => 'w', onMove: () => { } }); ctx.onLeave(() => pb.destroy()); } pb.setPosition('r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4'); };
-  const tog = (k, label, sub) => h('label', { class: 'toggle' }, h('input', { type: 'checkbox', checked: !!s[k], onchange: e => set(k, e.target.checked) }), h('span', { class: 'tg' }), h('div', {}, h('b', {}, label), sub ? h('div', { class: 'muted small' }, sub) : null));
+  const refresh = () => { applySettings(); preview(); drawBoards(); drawPieces(); };
+
+  // board swatch
+  const swatch = (t, on, click) => { const x = texStyle(t, s.boardStrength ?? 1); return h('button', { class: 'swatch' + (on ? ' on' : ''), onclick: click, title: t.name },
+    h('div', { class: 'sw-board', style: { background: `conic-gradient(${t.dark} 0 25%, ${t.light} 0 50%, ${t.dark} 0 75%, ${t.light} 0)`, backgroundSize: '50% 50%' } }, h('div', { class: 'tx', style: { backgroundImage: x.bg, backgroundSize: x.size === '100% 100%' ? '100% 100%' : 'auto', opacity: x.op } })),
+    h('span', {}, t.name), t.note ? h('small', { class: 'muted' }, t.note) : null); };
+  const boardsEl = h('div', { class: 'board-groups' });
+  const drawBoards = () => {
+    boardsEl.innerHTML = '';
+    for (const g of BOARD_GROUPS) {
+      const grid = h('div', { class: 'swatches' });
+      for (const [id, t] of Object.entries(BOARD_THEMES).filter(([, t]) => t.group === g)) grid.append(swatch(t, s.boardTheme === id, () => { set('boardTheme', id); refresh(); }));
+      boardsEl.append(h('h4', {}, g), grid);
+    }
+    boardsEl.append(h('h4', {}, 'Make your own'), h('div', { class: 'swatches' }, swatch(themeOf('custom', s.customBoard), s.boardTheme === 'custom', () => { set('boardTheme', 'custom'); refresh(); })));
+  };
+  // make-your-own builder
+  const cb = s.customBoard || (s.customBoard = { light: '#ffd6e7', dark: '#f27aac', tex: 'bubbly' });
+  const colorRow = (key, list) => { const row = h('div', { class: 'colorrow' });
+    const draw = () => { row.innerHTML = ''; for (const c of list) row.append(h('button', { class: cb[key] === c ? 'on' : '', style: { background: c }, 'aria-label': c, onclick: () => { cb[key] = c; s.boardTheme = 'custom'; save(); draw(); refresh(); } }));
+      row.append(h('input', { type: 'color', value: cb[key], 'aria-label': 'Pick any color', oninput: e => { cb[key] = e.target.value; s.boardTheme = 'custom'; save(); refresh(); } })); };
+    draw(); return row; };
+  const texChips = h('div', { class: 'chips' });
+  const drawTex = () => { texChips.innerHTML = ''; for (const [k, n] of Object.entries(TEXTURE_NAMES)) texChips.append(h('button', { class: 'chip-btn' + (cb.tex === k ? ' on' : ''), onclick: () => { cb.tex = k; s.boardTheme = 'custom'; save(); drawTex(); refresh(); } }, n)); };
+  drawTex();
+  const builder = h('div', { class: 'card' }, h('h3', {}, '🎨 Make your own board'),
+    h('div', { class: 'muted small' }, 'Light squares (the last box opens a color picker)'), colorRow('light', ['#ffffff', '#fff0f7', '#ffd6e7', '#eeeed2', '#f0d9b5', '#d6efff', '#e8fbf2', '#efe7fa']),
+    h('div', { class: 'muted small' }, 'Dark squares'), colorRow('dark', ['#f27aac', '#e2557b', '#a98bd6', '#769656', '#b58863', '#5aa9e6', '#6fcfa4', '#2e2a3a']),
+    h('div', { class: 'muted small', style: { marginTop: '8px' } }, 'Texture'), texChips);
+  const strength = h('input', { type: 'range', min: 0, max: 1.6, step: .05, value: s.boardStrength ?? 1, oninput: e => { s.boardStrength = +e.target.value; save(); applySettings(); }, onchange: () => drawBoards() });
+
+  // pieces
+  const ps = h('div', { class: 'piecesets' });
+  const colors = { w: s.pieceColorW, b: s.pieceColorB };
+  const drawPieces = () => {
+    ps.innerHTML = '';
+    for (const [id, c] of Object.entries(CHAR_SETS)) ps.append(h('button', { class: 'pset char' + (s.pieceSet === id ? ' on' : ''), onclick: () => { set('pieceSet', id); refresh(); pieceOpts.classList.remove('hidden'); } }, h('div', { class: 'pset-imgs' }, ['wK', 'wQ', 'bN', 'bP'].map(k => h('img', { src: pieceImg(id, k, { w: s.pieceColorW, b: s.pieceColorB }), alt: '' }))), h('span', {}, '😀 ' + c.name)));
+    for (const [id, p] of Object.entries(PIECE_SETS)) ps.append(h('button', { class: 'pset' + (s.pieceSet === id ? ' on' : ''), onclick: () => { set('pieceSet', id); refresh(); pieceOpts.classList.add('hidden'); } }, h('div', { class: 'pset-imgs' }, ['wK', 'wN', 'bQ', 'bP'].map(k => h('img', { src: pieceImg(id, k), alt: '' }))), h('span', {}, p.name)));
+  };
+  const pcColorRow = (key, list) => { const row = h('div', { class: 'colorrow' }); const draw = () => { row.innerHTML = '';
+    for (const c of list) row.append(h('button', { class: s[key] === c ? 'on' : '', style: { background: c }, 'aria-label': c, onclick: () => { s[key] = c; save(); draw(); refresh(); } }));
+    row.append(h('input', { type: 'color', value: s[key] || list[0], 'aria-label': 'Pick any color', oninput: e => { s[key] = e.target.value; save(); refresh(); } })); }; draw(); return row; };
+  const pieceOpts = h('div', { class: CHAR_SETS[s.pieceSet] ? '' : 'hidden' },
+    h('div', { class: 'muted small', style: { marginTop: '10px' } }, 'White pieces color'), pcColorRow('pieceColorW', WHITE_COLORS),
+    h('div', { class: 'muted small' }, 'Black pieces color'), pcColorRow('pieceColorB', BLACK_COLORS),
+    tog('reactFaces', 'Faces react during games', 'Worried when attacked or in check, cheering after a capture.', refresh));
+
   root.append(h('h1', {}, 'Settings'), prevEl,
-    h('div', { class: 'card' }, h('h3', {}, 'Board colors'), sw),
-    h('div', { class: 'card' }, h('h3', {}, 'Piece style'), ps),
-    h('div', { class: 'card' }, h('h3', {}, 'App'),
-      h('div', { class: 'seg' }, [['dark', '🌙 Dark'], ['light', '☀️ Light']].map(([v, l]) => h('button', { class: 'seg-btn' + (s.appTheme === v ? ' on' : ''), onclick: e => { set('appTheme', v); [...e.currentTarget.parentNode.children].forEach(b => b.classList.remove('on')); e.currentTarget.classList.add('on'); } }, l))),
-      tog('bigText', 'Larger text', 'Bigger words and buttons everywhere.'), tog('sound', 'Sounds'), tog('coords', 'Board coordinates', 'Letters and numbers on the board edges.'), tog('animate', 'Animate moves')),
-    h('div', { class: 'card' }, h('h3', {}, 'Coach'), tog('safetyNet', 'Safety Net', 'Stop me before a blunder.'), tog('pointChances', 'Point out chances'), tog('showHanging', 'Show hanging pieces'), tog('evalBar', 'Evaluation bar')),
+    h('div', { class: 'card' }, h('h3', {}, 'Board'), boardsEl, h('div', { class: 'muted small', style: { marginTop: '12px' } }, 'Texture strength'), strength),
+    builder,
+    h('div', { class: 'card' }, h('h3', {}, 'Pieces'), h('p', { class: 'muted small' }, '😀 sets have personality, and you can choose their colors.'), ps, pieceOpts,
+      h('div', { class: 'muted small', style: { marginTop: '10px' } }, 'Piece size'), seg('pieceSize', [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']], 'normal')),
+    h('div', { class: 'card' }, h('h3', {}, 'Sound & vibration'), tog('sound', 'Sounds', 'A soft click on moves and a chime when you solve a puzzle.'),
+      tog('vibrate', 'Vibration', canVibrate() ? 'A short buzz on captures, checks and blunder warnings.' : 'A short buzz on captures, checks and blunder warnings. (Android only — iPhones don’t let web apps vibrate.)')),
+    h('div', { class: 'card' }, h('h3', {}, 'Computer move speed'), h('p', { class: 'muted small' }, 'How long the computer waits after your move. Also used in puzzles, openings and drills.'),
+      seg('speed', Object.entries(SPEEDS).map(([k, v]) => [k, v.label, (v.ms / 1000) + ' sec']), 'relaxed')),
+    h('div', { class: 'card' }, h('h3', {}, 'App'), seg('appTheme', [['dark', '🌙 Dark'], ['light', '☀️ Light']], 'dark'),
+      tog('bigText', 'Larger text', 'Bigger words and buttons everywhere.'), tog('splash', 'Knight on the opening screen', 'The crowned knight breathes smoke when the app opens.'), tog('upright', 'Keep upright when sideways', 'The app stays vertical when you turn your phone on its side.'), tog('coords', 'Board coordinates', 'Letters and numbers on the board edges.'), tog('animate', 'Animate moves')),
+    h('div', { class: 'card' }, h('h3', {}, 'Coach'), tog('safetyNet', 'Safety Net', 'Stop me before a blunder.'), tog('openingCoach', 'Opening coach', 'Show “How to beat it” when an opening is recognized.'), tog('pointChances', 'Point out chances'), tog('showHanging', 'Show hanging pieces'), tog('evalBar', 'Evaluation bar')),
     h('div', { class: 'card' }, h('h3', {}, 'Your rating'), h('p', { class: 'muted small' }, 'If you know your rating on chess.com or Lichess, set it here so the app starts at the right level.'),
       h('div', { class: 'row' }, h('input', { type: 'number', min: 100, max: 2800, value: st.rating, class: 'num', id: 'ratingIn' }), h('button', { class: 'btn', onclick: () => { const v = +document.getElementById('ratingIn').value; if (v >= 100 && v <= 2800) { st.rating = v; st.ratingHistory.push({ t: Date.now(), r: v }); save(); toast('Rating set to ' + v); } } }, 'Save'))),
     h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: () => ctx.go('install') }, '📲 Add to Home Screen'), h('button', { class: 'btn ghost', onclick: () => ctx.go('credits') }, 'Credits & licenses')),
     h('button', { class: 'btn danger', onclick: async () => { if (await modal({ title: 'Reset everything?', body: 'This erases your ratings, games, puzzles and settings on this device.', buttons: [{ label: 'Erase', value: true, cls: 'danger' }, { label: 'Cancel', value: false }] })) { resetAll(); location.hash = '#home'; location.reload(); } } }, 'Reset all progress'));
-  drawSw(); drawPs(); preview();
+  drawBoards(); drawPieces(); preview();
 }
 
 // ── Install page ──
@@ -153,8 +222,42 @@ function creditsView(root) {
       h('p', { html: '<b>Online puzzles:</b> the Lichess puzzle library (public domain, CC0), loaded from lichess.org’s free public API, plus about 30,000 built in from the Lichess puzzle database.' }),
       h('p', { html: '<b>Piece sets</b> (from the Lichess project):' }),
       h('ul', {}, Object.values(PIECE_SETS).map(p => h('li', {}, `${p.name} — ${p.credit}`))),
+      h('p', { html: '<b>Buddies, Critters and Bots</b> piece sets and the board textures were drawn for Gambit.' }),
+      h('p', { html: '<b>App icon and the Old King knight</b> (with smoke) were supplied by the app’s owner.' }),
       h('p', { class: 'muted small', html: 'Gambit is free software released under the GPLv3 (see COPYING.txt). Lessons and coaching text © you, the owner of this app.' })));
 }
+
+// “GAMBIT” stitched in the same fuzzy cream thread as the knight: vertical thread streaks and frayed edges.
+const THREAD_TITLE = `<svg viewBox="0 0 640 130" role="img" aria-label="Gambit" xmlns="http://www.w3.org/2000/svg">
+ <defs><filter id="thread" x="-5%" y="-20%" width="110%" height="140%">
+  <feMorphology in="SourceGraphic" operator="dilate" radius="2.2" result="bold"/>
+  <feTurbulence type="fractalNoise" baseFrequency="0.9 0.9" numOctaves="2" seed="7" result="fray"/>
+  <feDisplacementMap in="bold" in2="fray" scale="6" xChannelSelector="R" yChannelSelector="G" result="frayed"/>
+  <feTurbulence type="fractalNoise" baseFrequency="1.6 0.045" numOctaves="2" seed="3" result="streak"/>
+  <feColorMatrix in="streak" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 3.2 -0.55" result="streakA"/>
+  <feComposite in="frayed" in2="streakA" operator="in" result="thread"/>
+  <feTurbulence type="fractalNoise" baseFrequency="2.4 0.12" numOctaves="1" seed="11" result="hair"/>
+  <feColorMatrix in="hair" type="matrix" values="0 0 0 0 0.94  0 0 0 0 0.92  0 0 0 0 0.86  0 0 0 3 -1.9" result="hairA"/>
+  <feComposite in="hairA" in2="frayed" operator="in" result="fuzz"/>
+  <feMerge><feMergeNode in="thread"/><feMergeNode in="fuzz"/></feMerge>
+ </filter></defs>
+ <text x="320" y="100" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-weight="700" font-size="108" letter-spacing="12" fill="#efe9dc" filter="url(#thread)">GAMBIT</text>
+</svg>`;
+
+// Opening screen: the Old King knight breathes once on black when the app opens. Tap to skip.
+function splash() {
+  if (st.settings.splash === false || !window.KnightSmoke) return;
+  try { if (sessionStorage.getItem('gambit.splash')) return; sessionStorage.setItem('gambit.splash', '1'); } catch (e) { }
+  const stage = h('div', { class: 'splash-knight' });
+  const el = h('div', { class: 'splash', role: 'button', 'aria-label': 'Gambit. Tap to continue' }, stage, h('div', { class: 'splash-title', html: THREAD_TITLE }), h('div', { class: 'splash-sub' }, 'Tap to continue'));
+  (document.getElementById('app') || document.body).append(el);
+  let k = null; try { k = window.KnightSmoke.mount(stage, { loop: false, delay: 300 }); } catch (e) { }
+  let gone = false; const close = () => { if (gone) return; gone = true; el.classList.add('out'); setTimeout(() => { if (k) k.stop(); el.remove(); }, 450); };
+  el.addEventListener('click', close);
+  const still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  setTimeout(close, still ? 1800 : 4200);
+}
+splash();
 
 // Service worker for offline use
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => { });

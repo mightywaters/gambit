@@ -3,7 +3,7 @@ const KEY = 'gambit.v1';
 const DEFAULTS = {
   settings: {
     boardTheme: 'green', pieceSet: 'cburnett', sound: true, coords: true, appTheme: 'dark',
-    safetyNet: true, showHanging: false, evalBar: false, pointChances: true, bigText: false, animate: true,
+    safetyNet: true, showHanging: false, evalBar: false, pointChances: true, bigText: false, animate: true, speed: 'relaxed', splash: true, upright: true, openingCoach: true, sound: false, vibrate: false, reactFaces: true, pieceSize: 'normal', pieceColorW: null, pieceColorB: null, boardStrength: 1, customBoard: { light: '#ffd6e7', dark: '#f27aac', tex: 'bubbly' },
   },
   rating: 600, ratingHistory: [], // {t, r}
   puzzleRating: 800, puzzleRD: 250, puzzleHistory: [], // {t, r}

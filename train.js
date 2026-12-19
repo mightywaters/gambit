@@ -10,6 +10,9 @@ import { CATEGORIES, ALL_CATS, THEME_NAMES, THEME_TIPS, nextPuzzle, updatePuzzle
 import { PUZZLE_DATA } from './puzzledata.js';
 import { uciToMove, describeTactic, explainGood } from './coach.js';
 import { LEVELS } from './engine.js';
+import { coachBox, oppDelay } from './lessonui.js';
+import { teach, teachHtml, threatInfo } from './teach.js';
+import { nullMoveFen } from './coach.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const cap = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
@@ -46,8 +49,7 @@ export function openingLine(root, ctx, { id, line, mode }) {
   const st = S(); const o = OPENINGS.find(x => x.id === id); const L = o.lines[line]; const mv = parseLine(L.moves);
   let practiceMove = () => { }; let ply = 0; const chess = new Chess(); let mistakes = 0; let busy = false;
   root.append(h('h1', { class: 'small-h' }, `${o.name}`), h('div', { class: 'muted small' }, L.name));
-  const note = h('div', { class: 'coach' }, h('div', { class: 'coach-avatar' }, '📖'), h('div', { class: 'coach-text' }, ''));
-  const setNote = (t, k = '') => { note.className = 'coach ' + k; note.querySelector('.coach-text').innerHTML = t; };
+  const { el: note, set: setNote } = coachBox('📖');
   const boardEl = h('div'); const ctrls = h('div', { class: 'tools' });
   root.append(note, boardEl, ctrls);
   const board = new Board(boardEl, { orientation: o.side, coords: st.settings.coords, animate: st.settings.animate, movable: () => mode === 'practice' && !busy && chess.turn() === o.side && ply < mv.length ? o.side : null, onMove: (f, t, p) => practiceMove(f, t, p) });
@@ -71,18 +73,18 @@ export function openingLine(root, ctx, { id, line, mode }) {
     const showAnswer = () => { if (ply >= mv.length) return; const c = new Chess(chess.fen()); const m = c.move(mv[ply].san); board.setArrows([{ from: m.from, to: m.to, color: 'good' }]); mistakes++; };
     const step = async () => {
       if (ply >= mv.length) return finish();
-      if (chess.turn() !== o.side) { busy = true; await sleep(550); const m = chess.move(mv[ply].san); ply++; board.setPosition(chess.fen(), { from: m.from, to: m.to }, true); if (st.settings.sound) sound('move'); setNote(`They play <b>${m.san}</b>. ${mv[ply - 1].comment || ''}<br><span class="muted">Your move.</span>`); busy = false; if (ply >= mv.length) finish(); }
+      if (chess.turn() !== o.side) { busy = true; await sleep(Math.max(700, oppDelay() * 0.6)); const m = chess.move(mv[ply].san); ply++; board.setPosition(chess.fen(), { from: m.from, to: m.to }, true); sound('move'); setNote(`They play <b>${m.san}</b>. ${mv[ply - 1].comment || ''}<br><span class="muted">Your move.</span>`); busy = false; if (ply >= mv.length) finish(); }
       else if (ply === 0) setNote(`Play the first move of the ${o.name}.`);
     };
     window._olStep = step;
     practiceMove = async function (f, t, p) {
       const expected = new Chess(chess.fen()).move(mv[ply].san);
       if (expected.from === f && expected.to === t) {
-        chess.move(mv[ply].san); ply++; board.setPosition(chess.fen(), last()); board.setArrows([]); if (st.settings.sound) sound('move');
+        chess.move(mv[ply].san); ply++; board.setPosition(chess.fen(), last()); board.setArrows([]); sound('move');
         setNote(`✅ <b>${expected.san}</b> — ${mv[ply - 1].comment || 'correct.'}`, 'good');
         await sleep(900); step();
       } else {
-        mistakes++; if (st.settings.sound) sound('bad');
+        mistakes++; sound('bad');
         const tryM = new Chess(chess.fen()).move({ from: f, to: t, promotion: p || 'q' });
         board.setPosition(chess.fen(), last());
         setNote(`Not this line. ${tryM ? `<b>${tryM.san}</b> isn’t the move we’re learning here.` : ''} Try again — or tap 💡.`, 'warn');
@@ -91,7 +93,7 @@ export function openingLine(root, ctx, { id, line, mode }) {
     const finish = () => {
       const s = st.openingStats[id] || (st.openingStats[id] = { practiced: 0, perfect: false }); s.practiced++; if (!mistakes) s.perfect = true; save();
       setNote(mistakes ? `Line complete with ${mistakes} slip${mistakes > 1 ? 's' : ''}. Practice it again until it’s automatic!` : '🎉 Perfect! You know this line. Tap 🤖 Play on to continue the game from here against the computer.', 'good');
-      if (st.settings.sound) sound('good');
+      sound('good');
     };
     goTo(0); step();
   }
@@ -137,8 +139,7 @@ export function drillView(root, ctx, { kind, fen }) {
   const st = S(); const startFen = fen || (kind === 'KP' ? PAWN_DRILLS[Math.floor(Math.random() * PAWN_DRILLS.length)] : randomDrill(kind));
   const chess = new Chess(startFen); let busy = true, over = false, token = 0, startMate = null, userMoves = 0, showMate = true;
   root.append(h('h1', { class: 'small-h' }, `Drill: ${DRILL_NAME[kind]}`));
-  const note = h('div', { class: 'coach' }, h('div', { class: 'coach-avatar' }, '♚'), h('div', { class: 'coach-text' }, 'Loading…'));
-  const setNote = (t, k = '') => { note.className = 'coach ' + k; note.querySelector('.coach-text').innerHTML = t; };
+  const { el: note, set: setNote } = coachBox('♚', 'Loading…');
   const boardEl = h('div');
   root.append(note, boardEl, h('div', { class: 'tools' },
     h('button', { class: 'btn tool', onclick: () => hint() }, '💡 Hint'),
@@ -161,15 +162,16 @@ export function drillView(root, ctx, { kind, fen }) {
   async function move(uci) {
     if (busy || over) return; busy = true; const my = ++token;
     const before = chess.fen(); const m = uciToMove(chess, uci); if (!m) { busy = false; return; } userMoves++;
-    board.setPosition(chess.fen(), last()); board.setArrows([]); if (st.settings.sound) sound(m.captured ? 'capture' : 'move');
+    board.setPosition(chess.fen(), last()); board.setArrows([]); sound(m.captured ? 'capture' : 'move');
     if (chess.isCheckmate()) return win();
     if (chess.isStalemate()) return lose('Stalemate! Black has no legal moves but isn’t in check, so it’s a draw. Before each move, make sure their king still has a square to go to.');
     if (kind === 'KP' && m.promotion) { const l = await status(); if (my !== token) return; if (l && l.cp < -300) { return win('You promoted and kept the win! 🎉 (Next step: mate with the queen — try the King + Queen drill.)'); } }
     if (userMoves >= 50) return lose('50 moves without checkmate: the game would be drawn by the 50-move rule. Try a new position and use the method from the lesson.');
     // Black replies with best defense
-    const r = await ctx.engine.analyse(chess.fen(), { depth: kind === 'KBN' ? 14 : 12 }); if (my !== token) return;
+    const t0 = Date.now(); const r = await ctx.engine.analyse(chess.fen(), { depth: kind === 'KBN' ? 14 : 12 }); if (my !== token) return;
     const reply = r.best; if (!reply) return;
-    const bm = uciToMove(chess, reply); board.setPosition(chess.fen(), last(), true); if (st.settings.sound) sound(bm && bm.captured ? 'bad' : 'move');
+    const wait = oppDelay() - (Date.now() - t0); if (wait > 0) { await sleep(wait); if (my !== token) return; }
+    const bm = uciToMove(chess, reply); board.setPosition(chess.fen(), last(), true); sound(bm && bm.captured ? 'bad' : 'move');
     if (bm && bm.captured) return lose(`Black captured your ${({ q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' })[bm.captured]}! Keep your pieces protected or far from the enemy king.`);
     if (chess.isInsufficientMaterial()) return lose('Not enough material left to win.');
     const l = await status(); if (my !== token) return;
@@ -178,9 +180,9 @@ export function drillView(root, ctx, { kind, fen }) {
     if (l && l.type === 'mate') setNote(`Mate in <b>${l.score}</b> with best play. Move ${userMoves}/50.`, '');
     else setNote(`Careful — the win is slipping. Move ${userMoves}/50. Tap 💡 for help.`, 'warn');
   }
-  function win(msg) { over = true; ds.mates++; if (!ds.best || userMoves < ds.best) ds.best = userMoves; save(); if (st.settings.sound) sound('good'); setNote(msg || `🎉 Checkmate in ${userMoves} move${userMoves === 1 ? '' : 's'}!${startMate ? ` Perfect play needed ${startMate}.` : ''} Tap 🆕 for another position.`, 'good'); }
-  function lose(msg) { over = true; if (st.settings.sound) sound('bad'); setNote(msg + ' Tap ↩️ Back or 🔄 Retry.', 'bad'); busy = false; }
-  async function hint() { if (over || busy) return; const r = await ctx.engine.analyse(chess.fen(), { depth: kind === 'KBN' ? 16 : 13 }); const b = r.lines[0]; if (!b) return; board.setArrows([{ from: b.move.slice(0, 2), to: b.move.slice(2, 4), color: 'good' }]); setNote('Suggested move: ' + explainGood(chess.fen(), b.move, b.pv), 'info'); }
+  function win(msg) { over = true; ds.mates++; if (!ds.best || userMoves < ds.best) ds.best = userMoves; save(); sound('good'); setNote(msg || `🎉 Checkmate in ${userMoves} move${userMoves === 1 ? '' : 's'}!${startMate ? ` Perfect play needed ${startMate}.` : ''} Tap 🆕 for another position.`, 'good'); }
+  function lose(msg) { over = true; sound('bad'); setNote(msg + ' Tap ↩️ Back or 🔄 Retry.', 'bad'); busy = false; }
+  async function hint() { if (over || busy) return; const r = await ctx.engine.analyse(chess.fen(), { depth: kind === 'KBN' ? 16 : 13 }); const b = r.lines[0]; if (!b) return; board.setArrows([{ from: b.move.slice(0, 2), to: b.move.slice(2, 4), color: 'good' }]); const L = teach(chess.fen(), b.move, b.pv); setNote(`💡 <b>Try ${L.san}</b> (green arrow). ${L.why}`, 'info'); const { hintSheet } = await import('./lessonui.js'); hintSheet(L, chess.fen(), b.move, 'w'); }
   function takeBack() { token++; if (chess.history().length >= 2) { chess.undo(); chess.undo(); userMoves = Math.max(0, userMoves - 1); } over = false; busy = false; board.setPosition(chess.fen(), last()); board.setArrows([]); setNote('Took back your last move. Your turn.'); }
   board.setPosition(chess.fen()); begin();
 }
@@ -209,11 +211,10 @@ export function puzzlesHome(root, ctx) {
 
 export function puzzleView(root, ctx, params) {
   const st = S(); const cat = ALL_CATS.find(c => c.id === params.cat);
-  let p = null, chess = null, step = 0, failed = false, solvedFlag = false, busy = true, hintStage = 0, streak = 0;
+  let lastLesson = null; let p = null, chess = null, step = 0, failed = false, solvedFlag = false, busy = true, hintStage = 0, streak = 0;
   root.append(h('h1', { class: 'small-h' }, cat ? `${cat.icon} ${cat.name}` : 'Puzzle'));
   const info = h('div', { class: 'pz-info' });
-  const note = h('div', { class: 'coach' }, h('div', { class: 'coach-avatar' }, '🧩'), h('div', { class: 'coach-text' }, 'Loading puzzle…'));
-  const setNote = (t, k = '') => { note.className = 'coach ' + k; note.querySelector('.coach-text').innerHTML = t; };
+  const { el: note, set: setNote } = coachBox('🧩', 'Loading puzzle…');
   const boardEl = h('div'); const tools = h('div', { class: 'tools' });
   root.append(info, note, boardEl, tools);
   const board = new Board(boardEl, { coords: st.settings.coords, animate: st.settings.animate, movable: () => (!busy && chess && step < p.solution.length && !solvedFlag) ? me() : null, onMove: (f, t, pr) => tryMove(f, t, pr), choosePromotion: (c) => modal({ title: 'Promote to…', body: '', buttons: [['q', 'Queen'], ['r', 'Rook'], ['b', 'Bishop'], ['n', 'Knight']].map(([v, l]) => ({ label: l, value: v })) }) });
@@ -233,7 +234,7 @@ export function puzzleView(root, ctx, params) {
     myColor = chess.turn(); board.setOrientation(myColor);
     info.innerHTML = '';
     info.append(h('span', { class: 'chip' }, p.source === 'mine' ? 'From your game' : (p.source === 'lichess' || p.source === 'pack') ? `Rating ${p.rating}` : (p.title || 'Built-in')), h('span', { class: 'chip' }, myColor === 'w' ? 'You play White' : 'You play Black'), ...(p.offline ? [h('span', { class: 'chip' }, '📴 offline')] : []));
-    if (p.prevFen && p.last) { board.setPosition(p.prevFen); await sleep(500); board.setPosition(p.fen, { from: p.last.slice(0, 2), to: p.last.slice(2, 4) }, true); }
+    if (p.prevFen && p.last) { board.setPosition(p.prevFen); await sleep(900); board.setPosition(p.fen, { from: p.last.slice(0, 2), to: p.last.slice(2, 4) }, true); }
     else board.setPosition(chess.fen());
     busy = false;
     const mate = (p.themes || []).find(t => /^mateIn\d/.test(t));
@@ -247,14 +248,14 @@ export function puzzleView(root, ctx, params) {
     const altOk = !ok && ((test.isCheckmate()) || (p.alts && p.alts[Math.floor(step / 2)] && p.alts[Math.floor(step / 2)].includes(uci.slice(0, 4))));
     if (ok || altOk) {
       uciToMove(chess, uci); step++; board.setPosition(chess.fen(), last()); board.setArrows([]); board.setMarks({});
-      if (st.settings.sound) sound(mv && mv.captured ? 'capture' : 'move');
+      sound(mv && mv.captured ? 'capture' : 'move');
       if (step >= p.solution.length || altOk || chess.isCheckmate()) return done(true);
-      setNote('✅ Correct! Keep going…', 'good'); busy = true; await sleep(550);
+      setNote('✅ Correct! Keep going…', 'good'); busy = true; await sleep(Math.max(800, oppDelay() * 0.6));
       const r = uciToMove(chess, p.solution[step]); step++; board.setPosition(chess.fen(), r && { from: r.from, to: r.to }, true); busy = false;
       if (step >= p.solution.length) return done(true);
       setNote('✅ Good. Now finish it — what’s the next move?', 'good');
     } else {
-      if (st.settings.sound) sound('bad');
+      sound('bad');
       board.setPosition(chess.fen(), last());
       if (!failed) { failed = true; const d = updatePuzzleRating(p.rating || 800, false); recordResult(p, false); streak = 0; info.append(h('span', { class: 'chip bad' }, `${d}`)); }
       setNote(`❌ ${mv ? `<b>${mv.san}</b> isn’t it.` : 'Not that.'} ${tipFor()} Try again, or tap 👁 Solution.`, 'bad');
@@ -264,19 +265,24 @@ export function puzzleView(root, ctx, params) {
   function done(solved) {
     solvedFlag = true; busy = true;
     let msg = '';
-    if (!failed) { const d = updatePuzzleRating(p.rating || 800, true); recordResult(p, true); streak++; msg = `🎉 Solved! Rating ${st.puzzleRating} (+${d}).${streak > 2 ? ` 🔥 ${streak} in a row!` : ''}`; if (st.settings.sound) sound('good'); }
+    if (!failed) { const d = updatePuzzleRating(p.rating || 800, true); recordResult(p, true); streak++; msg = `🎉 Solved! Rating ${st.puzzleRating} (+${d}).${streak > 2 ? ` 🔥 ${streak} in a row!` : ''}`; sound('good'); }
     else { msg = 'Solved on a retry. It still counts as practice. Next one!'; recordResult(p, false); }
     const themes = (p.themes || []).filter(t => THEME_NAMES[t] && !['opening', 'middlegame', 'endgame'].includes(t)).map(t => THEME_NAMES[t]);
     // explain the key move
-    const firstMine = 0; let why = '';
-    try { const c = new Chess(p.fen); if (firstMine) uciToMove(c, p.solution[0]); why = explainGood(c.fen(), p.solution[firstMine], p.solution.slice(firstMine)); } catch (e) { }
-    setNote(`${msg}<br>${why ? '<b>Why it works:</b> ' + why : ''}${themes.length ? `<br><span class="muted">Themes: ${themes.join(', ')}</span>` : ''}`, 'good');
+    let L = null; try { L = teach(p.fen, p.solution[0], p.solution); } catch (e) { }
+    lastLesson = L;
+    setNote(`${msg}${L ? `<br><b>Why it works:</b> ${L.why}<br><b>Spot it next time:</b> ${L.spot}` : ''}${themes.length ? `<br><span class="muted">Themes: ${themes.join(', ')}</span>` : ''}`, 'good');
     if (params.fixed) { nextBtn.textContent = 'Back to lesson'; nextBtn.onclick = () => history.back(); }
   }
   function hint() {
     if (!p || solvedFlag || step >= p.solution.length) return; const u = p.solution[step]; hintStage++;
     if (hintStage === 1) { board.setMarks({ [u.slice(0, 2)]: 'hint' }); setNote(`${tipFor()}<br>The highlighted piece makes the key move.`, 'info'); }
-    else { board.setArrows([{ from: u.slice(0, 2), to: u.slice(2, 4), color: 'good' }]); if (!failed) { failed = true; updatePuzzleRating(p.rating || 800, false); recordResult(p, false); } setNote('Here’s the move. Play it to continue.', 'info'); }
+    else {
+      board.setArrows([{ from: u.slice(0, 2), to: u.slice(2, 4), color: 'good' }]); if (!failed) { failed = true; updatePuzzleRating(p.rating || 800, false); recordResult(p, false); }
+      let L = null; try { L = teach(chess.fen(), u, p.solution.slice(step)); } catch (e) { }
+      setNote(L ? `💡 <b>${L.san}</b> (green arrow). ${L.why} Play it to continue.` : 'Here’s the move. Play it to continue.', 'info');
+      if (L) import('./lessonui.js').then(m => m.hintSheet(L, chess.fen(), u, myColor));
+    }
   }
   async function giveUp() {
     if (!p || solvedFlag) return;

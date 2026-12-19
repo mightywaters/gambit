@@ -1,3 +1,4 @@
+import { S } from './store.js';
 // Tiny UI helpers.
 export function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
@@ -14,41 +15,45 @@ export function h(tag, attrs = {}, ...kids) {
 }
 export const $ = (s, r = document) => r.querySelector(s);
 
-export function modal({ title, body, buttons = [{ label: 'OK' }], dismissable = true }) {
+export function modal({ title, body, buttons = [{ label: 'OK' }], dismissable = true, cls = '' }) {
   return new Promise(resolve => {
     const back = h('div', { class: 'modal-back' });
     const close = (v) => { back.remove(); resolve(v); };
-    const box = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true' },
+    const box = h('div', { class: 'modal ' + cls, role: 'dialog', 'aria-modal': 'true' },
       title ? h('h2', {}, title) : null,
       typeof body === 'string' ? h('div', { class: 'modal-body', html: body }) : body,
       h('div', { class: 'modal-btns' }, buttons.map(b => h('button', { class: 'btn ' + (b.cls || ''), onclick: () => close(b.value ?? b.label) }, b.label))));
     back.append(box);
     if (dismissable) back.addEventListener('click', e => { if (e.target === back) close(null); });
-    document.body.append(back);
+    (document.getElementById('app') || document.body).append(back);
     const first = box.querySelector('.btn'); first && first.focus();
   });
 }
 
 let toastT;
 export function toast(msg, ms = 2200) {
-  let t = $('#toast'); if (!t) { t = h('div', { id: 'toast' }); document.body.append(t); }
+  let t = $('#toast'); if (!t) { t = h('div', { id: 'toast' }); (document.getElementById('app') || document.body).append(t); }
   t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), ms);
 }
 
-// Small click/thud sounds made with WebAudio (no files needed).
+// Sounds and vibration: both OFF unless switched on in Settings (or the game menu).
 let ac;
+const BUZZ = { capture: 25, check: [30, 40, 30], bad: [70, 50, 70], good: [20, 40, 20], end: [40, 60, 40] };
 export function sound(kind = 'move') {
+  const set = S().settings;
+  if (set.vibrate && navigator.vibrate && BUZZ[kind]) { try { navigator.vibrate(BUZZ[kind]); } catch (e) { } }
+  if (!set.sound) return;
   try {
     ac = ac || new (window.AudioContext || window.webkitAudioContext)();
     const o = ac.createOscillator(), g = ac.createGain();
     const f = { move: 420, capture: 260, check: 660, good: 880, bad: 180, end: 520 }[kind] || 400;
     o.type = kind === 'good' || kind === 'end' ? 'sine' : 'triangle'; o.frequency.value = f;
-    g.gain.setValueAtTime(0.0001, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.25, ac.currentTime + 0.01);
+    g.gain.setValueAtTime(0.0001, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.22, ac.currentTime + 0.01);
     g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + (kind === 'good' || kind === 'end' ? 0.35 : 0.12));
     o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.4);
-    if (kind === 'good') { const o2 = ac.createOscillator(), g2 = ac.createGain(); o2.frequency.value = 1320; g2.gain.setValueAtTime(0.0001, ac.currentTime + 0.12); g2.gain.exponentialRampToValueAtTime(0.18, ac.currentTime + 0.14); g2.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + 0.5); o2.connect(g2).connect(ac.destination); o2.start(); o2.stop(ac.currentTime + 0.55); }
   } catch (e) { }
 }
+export const canVibrate = () => !!navigator.vibrate;
 
 // Simple SVG line chart.
 export function lineChart(points, { w = 320, h: H = 140, color = 'var(--accent)', goal } = {}) {

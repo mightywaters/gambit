@@ -279,3 +279,45 @@ export function parseLine(text) {
   }
   return out;
 }
+
+// Opening coach: shown during games when an opening is recognized.
+// by = the side that chooses this opening. counter = lesson for the OTHER side; own = lesson for the side playing it.
+export const OPENING_COACH = [
+  { key: 'Fried Liver', match: ['Knight Attack'], by: 'w', title: 'the Knight Attack (Fried Liver)', counter: 'trap-friedliver', own: null,
+    about: 'White’s knight jumps to g5 to hit f7 twice. It looks scary, but there’s a clear answer.',
+    setup: 'e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5', note: 'Knight g5 + bishop c4 both attack f7.' },
+  { key: 'Stafford', match: ['Stafford'], by: 'b', title: 'the Stafford Gambit', counter: 'vs-stafford', own: null,
+    about: 'Black gives up a pawn for fast piece play and lots of traps. Play safe and you’re simply a pawn up.',
+    setup: 'e4 e5 Nf3 Nf6 Nxe5 Nc6', note: 'Black’s pieces come out fast, aiming at your king.' },
+  { key: 'Wayward Queen', match: ['Wayward Queen'], by: 'w', title: 'the early queen attack (Scholar’s Mate idea)', counter: 'trap-scholar', own: null,
+    about: 'White brings the queen out early to aim at f7. Block it, then chase the queen while you develop.',
+    setup: 'e4 e5 Qh5 Nc6 Bc4', note: 'Queen h5 + bishop c4 threaten Qxf7 checkmate.' },
+  { key: 'Sicilian', match: ['Sicilian'], by: 'b', title: 'the Sicilian Defense', counter: 'vs-sicilian', own: 'black-sicilian',
+    about: 'Black answers 1.e4 with 1…c5, fighting for the center from the side. It’s the most popular defense, so you’ll see it often.',
+    setup: 'e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6', note: 'Pawns on a6, d6, e7; knight on f6 hitting e4; pressure down the c-file.' },
+  { key: 'French', match: ['French'], by: 'b', title: 'the French Defense', counter: 'vs-french-caro', counterLine: 0, own: 'black-french',
+    about: 'Black plays 1…e6 and 2…d5 to challenge your e4 pawn and build a solid pawn chain.',
+    setup: 'e4 e6 d4 d5 e5 c5 c3 Nc6 Nf3 Qb6', note: 'Black’s chain e6–d5, attacking your d4 with …c5, …Nc6 and …Qb6.' },
+  { key: 'Caro-Kann', match: ['Caro-Kann'], by: 'b', title: 'the Caro-Kann Defense', counter: 'vs-french-caro', counterLine: 1, own: 'black-caro',
+    about: 'Black plays 1…c6 to prepare …d5. Very solid, and the light bishop gets out early.',
+    setup: 'e4 c6 d4 d5 e5 Bf5 Nf3 e6', note: 'Pawns c6–d5–e6, bishop already out on f5.' },
+  { key: 'Scandinavian', match: ['Scandinavian'], by: 'b', title: 'the Scandinavian Defense', counter: 'vs-scandi', own: null,
+    about: 'Black attacks e4 at once with 1…d5 and brings the queen out early. Gain time by attacking the queen.',
+    setup: 'e4 d5 exd5 Qxd5 Nc3 Qa5', note: 'Black’s queen sits on a5, out early — a target.' },
+  { key: 'Ruy Lopez', match: ['Ruy Lopez'], by: 'w', title: 'the Ruy Lopez', counter: 'black-e5', counterLine: 1, own: 'ruy',
+    about: 'White’s bishop pressures the knight that defends e5. Slow, strong pressure.',
+    setup: 'e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7', note: 'Bishop on the a4–e8 diagonal pressuring the c6 knight.' },
+  { key: 'Italian', match: ['Italian', 'Giuoco', 'Two Knights'], by: 'w', title: 'the Italian Game', counter: 'black-e5', counterLine: 0, own: 'italian',
+    about: 'White’s bishop on c4 aims at f7, your weakest square. Develop, defend f7, and castle.',
+    setup: 'e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d3 d6 O-O O-O', note: 'Both bishops aim at the opponent’s f-pawn; a slow, central battle.' },
+  { key: 'London', match: ['London'], by: 'w', title: 'the London System', counter: 'black-vs-london', own: 'london',
+    about: 'White plays the same solid setup against everything: d4, Bf4, e3, c3, Nf3, Bd3.',
+    setup: 'd4 d5 Bf4 Nf6 e3 c5 c3 Nc6 Nd2 e6 Ngf3 Bd6', note: 'Pawns d4–e3–c3 with the bishop outside on f4. Its weak spot is b2.' },
+  { key: 'Queen’s Gambit', match: ['Queen’s Gambit', 'Slav'], by: 'w', title: 'the Queen’s Gambit', counter: 'black-qgd', own: 'qgambit',
+    about: 'White offers the c-pawn to pull your d-pawn out of the center. Keep d5 strong with …e6.',
+    setup: 'd4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O Nf3', note: 'White pressures d5 with c4 and Nc3, and pins with Bg5.' },
+];
+export function coachFor(name) {
+  if (!name) return null;
+  return OPENING_COACH.find(c => c.match.some(m => name.includes(m))) || null;
+}

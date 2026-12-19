@@ -5,7 +5,9 @@ import { h, modal, toast, sound } from './ui.js';
 import { S, save } from './store.js';
 import { LEVELS, botMove, winPct } from './engine.js';
 import { describeTactic, explainThreat, explainGood, hangingPieces, nullMoveFen, classify, LABEL, praise, uciToMove, material, NAME } from './coach.js';
-import { OPENING_NAMES, OPENINGS, parseLine } from './openings.js';
+import { OPENING_NAMES, OPENINGS, parseLine, coachFor } from './openings.js';
+import { teach, threatInfo, teachHtml } from './teach.js';
+import { coachBox, oppDelay, openingSheet, hintSheet } from './lessonui.js';
 
 const COACH_DEPTH = 11;
 
@@ -14,7 +16,6 @@ let nameTable;
 export function openingName(sans) {
   if (!nameTable) {
     nameTable = OPENING_NAMES.map(([m, n]) => [m.split(' '), n]);
-    for (const o of OPENINGS) for (const l of o.lines) { const mv = parseLine(l.moves).map(x => x.san); for (let k = 4; k <= Math.min(mv.length, 8); k++) nameTable.push([mv.slice(0, k), o.name]); }
   }
   let best = null, bl = 0;
   for (const [mv, n] of nameTable) if (mv.length <= sans.length && mv.length > bl && mv.every((m, i) => m === sans[i])) { best = n; bl = mv.length; }
@@ -36,7 +37,7 @@ export function playSetup(root, ctx) {
       tog('safetyNet', 'Safety Net', 'Stops you before a blunder and explains why, so you can take it back.'),
       tog('pointChances', 'Point out chances', 'Tells you when the computer leaves something you can win.'),
       tog('showHanging', 'Show hanging pieces', 'Red glow on your pieces that can be taken for free.'),
-      tog('evalBar', 'Evaluation bar', 'Shows who is better.')),
+      tog('evalBar', 'Evaluation bar', 'Shows who is better.'), tog('openingCoach', 'Opening coach', 'Shows how to beat the opening the computer plays.')),
     h('button', { class: 'btn primary big', onclick: () => { const c = color === 'r' ? (Math.random() < .5 ? 'w' : 'b') : color; ctx.go('play-game', { color: c, level: lvl }); } }, 'Start game'),
   );
 }
@@ -48,17 +49,18 @@ export function playView(root, ctx, params = {}) {
   else g = { color: params.color || 'w', level: params.level ?? 2, startFen: params.fen || new Chess().fen(), moves: [], info: [], title: params.title || null };
   const chess = new Chess(g.startFen); for (const u of g.moves) uciToMove(chess, u);
   const level = LEVELS[g.level]; const me = g.color, bot = me === 'w' ? 'b' : 'w';
-  let pre = null; let busy = false; let over = false; let token = 0; let hintStage = 0;
+  let pre = null; let busy = false; let pendingOpeningNote = null; let lastUserMoveAt = 0; let over = false; let token = 0; let hintStage = 0;
 
-  const coach = h('div', { class: 'coach' }, h('div', { class: 'coach-avatar' }, '♞'), h('div', { class: 'coach-text' }, 'Your move.'));
-  const setCoach = (html, kind = '') => { coach.className = 'coach ' + kind; coach.querySelector('.coach-text').innerHTML = html; };
-  const top = h('div', { class: 'game-top' }, h('span', { class: 'chip' }, `🤖 ${level.name} ≈${level.elo}`), h('span', { class: 'chip op' }, ''));
+  const { el: coach, set: setCoach, append: appendCoach } = coachBox('♞', 'Your move.');
+  const opBtn = h('button', { class: 'op-btn hidden', onclick: () => { const c = coachFor(curOpening); if (c) openingSheet(c, me, ctx); } }, '');
+  const top = h('div', { class: 'game-top' }, h('span', { class: 'chip' }, `🤖 ${level.name} ≈${level.elo}`), opBtn);
+  let curOpening = null;
   const evalFill = h('div', { class: 'eval-fill' }); const evalBar = h('div', { class: 'eval-bar' + (set.evalBar ? '' : ' hidden') }, evalFill);
   const boardEl = h('div'); const boardRow = h('div', { class: 'board-row' }, evalBar, boardEl);
   const movesEl = h('div', { class: 'movelist' });
   const btn = (label, fn, cls = '') => h('button', { class: 'btn tool ' + cls, onclick: fn }, label);
   const tools = h('div', { class: 'tools' },
-    btn('💡 Hint', () => hint()), btn('⚠️ Threat?', () => threat()), btn('↩️ Take back', () => takeBack()), btn('☰', () => menu()));
+    btn('💡 Hint', () => hint()), btn('Threats', () => threat(), 'quiet'), btn('↩️ Take back', () => takeBack()), btn('☰', () => menu()));
   root.append(top, coach, boardRow, tools, movesEl);
 
   const board = new Board(boardEl, {
@@ -75,7 +77,11 @@ export function playView(root, ctx, params = {}) {
     board.setPosition(chess.fen(), lastMoveObj(), anim); board.setArrows([]);
     if (set.showHanging && chess.turn() === me) { const m = {}; for (const s of hangingPieces(chess, me)) m[s] = 'hang'; board.setMarks(m); } else board.setMarks({});
     const sans = new Chess(g.startFen); const list = []; for (const u of g.moves) { const mv = uciToMove(sans, u); list.push(mv ? mv.san : u); }
-    const name = g.title || openingName(list); top.querySelector('.op').textContent = name ? '📖 ' + name : '';
+    const name = g.title || openingName(list); curOpening = name;
+    const oc = set.openingCoach !== false ? coachFor(name) : null;
+    if (name) { opBtn.classList.remove('hidden'); opBtn.innerHTML = ''; opBtn.append(h('span', { class: 'op-name' }, '📖 ' + name), oc ? h('span', { class: 'op-go' }, oc.by === me ? 'Tips ›' : 'How to beat it ›') : null); opBtn.disabled = !oc; }
+    else opBtn.classList.add('hidden');
+    if (oc && oc.by !== me && g.coachedOpening !== oc.key) { g.coachedOpening = oc.key; pendingOpeningNote = `They’re playing <b>${oc.title}</b>. Tap <b>How to beat it</b> above to see the setup and your plan.`; }
     movesEl.innerHTML = ''; const startBlack = g.startFen.split(' ')[1] === 'b';
     list.forEach((s, i) => { const ply = i + (startBlack ? 1 : 0); if (ply % 2 === 0) movesEl.append(h('span', { class: 'mn' }, (Math.floor(ply / 2) + 1) + '.')); const inf = g.info[i]; movesEl.append(h('span', { class: 'mv ' + (inf && inf.cls && inf.cls !== 'ok' && inf.by === 'me' ? 'c-' + inf.cls : '') }, s)); });
     movesEl.scrollLeft = 1e6;
@@ -100,8 +106,8 @@ export function playView(root, ctx, params = {}) {
 
   async function userMove(uci) {
     if (busy || over) return; busy = true; const my = ++token;
-    const fenBefore = chess.fen(); const mv = uciToMove(chess, uci); if (!mv) { busy = false; return; }
-    if (set.sound) sound(mv.captured ? 'capture' : chess.inCheck() ? 'check' : 'move');
+    const fenBefore = chess.fen(); const mv = uciToMove(chess, uci); if (!mv) { busy = false; return; } lastUserMoveAt = Date.now();
+    sound(mv.captured ? 'capture' : chess.inCheck() ? 'check' : 'move');
     g.moves.push(mv.from + mv.to + (mv.promotion || '')); refresh();
     if (chess.isGameOver()) { g.info.push({ by: 'me', cls: chess.isCheckmate() ? 'best' : 'ok', drop: 0, fen: fenBefore, uci }); persist(); checkOver(); return; }
     setCoach('<span class="thinking">Coach is checking your move…</span>');
@@ -119,7 +125,7 @@ export function playView(root, ctx, params = {}) {
     info.why = threatTxt; info.better = betterTxt;
 
     if (cls === 'blunder' && set.safetyNet && !g.noNet) {
-      if (set.sound) sound('bad');
+      sound('bad');
       board.setArrows(post.lines[0] ? [{ from: post.lines[0].move.slice(0, 2), to: post.lines[0].move.slice(2, 4), color: 'bad' }] : []);
       const choice = await modal({
         title: '✋ Hold on — that’s a blunder',
@@ -141,22 +147,24 @@ export function playView(root, ctx, params = {}) {
     else setCoach(`<b>${LABEL[cls]}.</b> ${threatTxt} ${betterTxt ? '<br>Better was ' + betterTxt : ''}`, cls === 'blunder' ? 'bad' : 'warn');
     if (cls === 'mistake' || cls === 'blunder') { saveMistake(info); board.setArrows([bestLine && { from: bestLine.move.slice(0, 2), to: bestLine.move.slice(2, 4), color: 'good' }, post.lines[0] && { from: post.lines[0].move.slice(0, 2), to: post.lines[0].move.slice(2, 4), color: 'bad' }].filter(Boolean)); }
     if (checkOver()) return;
-    await sleep(cls === 'best' || cls === 'ok' ? 350 : 900);
     if (my !== token) return;
-    botTurn();
+    botTurn(cls === 'best' || cls === 'ok' || cls === 'inaccuracy' ? 0 : 1500);
   }
 
-  async function botTurn() {
+  async function botTurn(extra = 0) {
     busy = true; const my = ++token;
     const u = await botMove(ctx.engine, chess, level);
     if (my !== token || !u) return;
+    const wait = oppDelay() + extra - (Date.now() - (lastUserMoveAt || Date.now()));
+    if (wait > 0) { await sleep(wait); if (my !== token) return; }
     const mv = uciToMove(chess, u); if (!mv) return;
     g.moves.push(mv.from + mv.to + (mv.promotion || '')); g.info.push({ by: 'bot' }); persist();
-    if (set.sound) sound(mv.captured ? 'capture' : chess.inCheck() ? 'check' : 'move');
+    sound(mv.captured ? 'capture' : chess.inCheck() ? 'check' : 'move');
     refresh(true);
     const keepCoach = coach.classList.contains('bad') || coach.classList.contains('warn') || coach.classList.contains('info');
     const theyTxt = `They played <b>${mv.san}</b>. ${chess.inCheck() ? '<b>Check!</b> Deal with the check first.' : 'Your move.'}`;
-    if (keepCoach) coach.querySelector('.coach-text').insertAdjacentHTML('beforeend', `<div class="muted small" style="margin-top:4px">${theyTxt}</div>`);
+    if (pendingOpeningNote) { setCoach(`${theyTxt}<br>${pendingOpeningNote}`, 'chance'); pendingOpeningNote = null; }
+    else if (keepCoach) appendCoach(`<div class="muted small" style="margin-top:4px">${theyTxt}</div>`);
     else setCoach((coach.classList.contains('good') ? coach.querySelector('.coach-text').innerHTML + '<br>' : '') + theyTxt, coach.classList.contains('good') ? 'good' : '');
     busy = false; startTurn();
   }
@@ -177,7 +185,7 @@ export function playView(root, ctx, params = {}) {
     if (g.resigned) { result = 'loss'; msg = 'You resigned.'; }
     else if (chess.isCheckmate()) { result = chess.turn() === me ? 'loss' : 'win'; msg = result === 'win' ? 'Checkmate — you won! 🎉' : 'Checkmate. The computer won this one.'; }
     else { result = 'draw'; msg = chess.isStalemate() ? 'Stalemate — it’s a draw.' : chess.isThreefoldRepetition() ? 'Draw by repetition.' : chess.isInsufficientMaterial() ? 'Draw — not enough material to checkmate.' : 'Draw.'; }
-    if (set.sound) sound(result === 'win' ? 'good' : 'end');
+    sound(result === 'win' ? 'good' : 'end');
     finishGame(result, msg);
     return true;
   }
@@ -193,21 +201,35 @@ export function playView(root, ctx, params = {}) {
     st.games.push(rec); if (st.games.length > 100) st.games.shift(); st.current = null; save();
     setCoach(`<b>${msg}</b>`, result === 'win' ? 'good' : '');
     const diff = st.rating - old;
+    // Reaching 1000 for the first time is a one-time celebration.
+    const milestone = !g.title && old < 1000 && st.rating >= 1000 && !st.reached1000;
+    if (milestone) { st.reached1000 = Date.now(); save(); }
+    // After a WIN (or reaching 1000): the crowned knight breathes smoke on a dark background.
+    const stage = (result === 'win' || milestone) && window.KnightSmoke ? h('div', { class: 'knight-stage' }) : null;
+    let knight = null; if (stage) { try { knight = window.KnightSmoke.mount(stage); } catch (e) { } }
     modal({
-      title: msg,
-      body: h('div', {}, h('div', { class: 'stat-row' }, stat('Accuracy', acc + '%'), stat('Blunders', blunders), stat('Mistakes', mistakes)),
-        !g.title ? h('p', {}, `Your estimated rating: ${st.rating} (${diff >= 0 ? '+' : ''}${diff}).`) : null,
+      title: milestone ? '🏆 You reached 1000!' : msg, cls: stage ? 'win' : '',
+      body: h('div', {}, stage, h('div', { class: 'stat-row' }, stat('Accuracy', acc + '%'), stat('Blunders', blunders), stat('Mistakes', mistakes)),
+        milestone ? h('p', { class: 'goal-msg' }, `${msg} Your rating is now ${st.rating}. You hit your goal — next stop: 1200.`) : null,
+        !g.title && !milestone ? h('p', {}, `Your estimated rating: ${st.rating} (${diff >= 0 ? '+' : ''}${diff}).`) : null,
         g.netSaves ? h('p', { class: 'muted small' }, `The Safety Net saved you ${g.netSaves} time${g.netSaves > 1 ? 's' : ''}. Your goal: catch those yourself before the net does.`) : null),
       buttons: [{ label: '🔍 Review game', value: 'review', cls: 'primary' }, { label: 'New game', value: 'new' }, { label: 'Home', value: 'home' }],
-    }).then(v => { if (v === 'review') ctx.go('review', { index: st.games.length - 1 }); else if (v === 'new') ctx.go('play'); else if (v === 'home') ctx.go('home'); });
+    }).then(v => { if (knight) knight.stop(); if (v === 'review') ctx.go('review', { index: st.games.length - 1 }); else if (v === 'new') ctx.go('play'); else if (v === 'home') ctx.go('home'); });
   }
 
   async function hint() {
     if (over || chess.turn() !== me || busy) return;
     if (!pre || pre.fen !== chess.fen()) { const f0 = chess.fen(); pre = await ctx.engine.analyse(f0, { depth: COACH_DEPTH, multipv: 2 }); pre.fen = f0; }
     const b = pre.lines[0]; if (!b) return; hintStage++;
-    if (hintStage === 1) { board.setMarks({ ...board.marks, [b.move.slice(0, 2)]: 'hint' }); setCoach(`Hint: think about your <b>${NAME[chess.get(b.move.slice(0, 2)).type]}</b> on ${b.move.slice(0, 2)}. Tap 💡 again to see the move.`, 'info'); }
-    else { board.setArrows([{ from: b.move.slice(0, 2), to: b.move.slice(2, 4), color: 'good' }]); setCoach('Best: ' + explainGood(chess.fen(), b.move, b.pv), 'info'); }
+    if (hintStage === 1) { board.setMarks({ ...board.marks, [b.move.slice(0, 2)]: 'hint' }); setCoach(`Hint: think about your <b>${NAME[chess.get(b.move.slice(0, 2)).type]}</b> on ${b.move.slice(0, 2)}. Tap 💡 again for the move and the idea behind it.`, 'info'); }
+    else {
+      board.setArrows([{ from: b.move.slice(0, 2), to: b.move.slice(2, 4), color: 'good' }]);
+      const fen = chess.fen(); let thr = null; const nf = nullMoveFen(fen);
+      if (nf) { const r = await ctx.engine.analyse(nf, { depth: 8 }); thr = threatInfo(nf, r.lines[0]); }
+      const L = teach(fen, b.move, b.pv, thr);
+      setCoach(`💡 <b>Best move: ${L.san}</b> (green arrow). ${L.why}`, 'info');
+      hintSheet(L, fen, b.move, me);
+    }
   }
   async function threat() {
     if (over || chess.turn() !== me) return;
@@ -230,7 +252,9 @@ export function playView(root, ctx, params = {}) {
     if (chess.turn() === bot) botTurn(); else startTurn();
   }
   async function menu() {
-    const v = await modal({ title: 'Game menu', body: '', buttons: [{ label: '🔄 Flip board', value: 'flip' }, { label: set.evalBar ? 'Hide eval bar' : 'Show eval bar', value: 'eval' }, { label: '🏳️ Resign', value: 'resign' }, { label: 'Close', value: null }] });
+    const v = await modal({ title: 'Game menu', body: '', buttons: [{ label: '🔄 Flip board', value: 'flip' }, { label: set.sound ? '🔊 Sound: On' : '🔈 Sound: Off', value: 'sound' }, { label: set.vibrate ? '📳 Vibration: On' : '📴 Vibration: Off', value: 'vib' }, { label: set.evalBar ? 'Hide eval bar' : 'Show eval bar', value: 'eval' }, { label: '🏳️ Resign', value: 'resign' }, { label: 'Close', value: null }] });
+    if (v === 'sound') { set.sound = !set.sound; save(); toast(set.sound ? 'Sounds on' : 'Sounds off'); }
+    if (v === 'vib') { set.vibrate = !set.vibrate; save(); toast(set.vibrate ? (navigator.vibrate ? 'Vibration on' : 'Vibration on (works on Android only)') : 'Vibration off'); }
     if (v === 'flip') board.flip();
     if (v === 'eval') { set.evalBar = !set.evalBar; save(); evalBar.classList.toggle('hidden', !set.evalBar); }
     if (v === 'resign') { g.resigned = true; token++; checkOver(); }
@@ -240,7 +264,8 @@ export function playView(root, ctx, params = {}) {
   }
 
   refresh();
-  if (!g.moves.length && me === 'b') setCoach('You have Black. The computer moves first.');
+  if (pendingOpeningNote && chess.turn() === me) { setCoach(pendingOpeningNote, 'chance'); pendingOpeningNote = null; }
+  else if (!g.moves.length && me === 'b') setCoach('You have Black. The computer moves first.');
   else if (!g.moves.length && g.startFen === new Chess().fen()) setCoach('You have White. Make your first move! (Tip: e4 or d4 take the center.)');
   else if (!g.moves.length) setCoach(`Your move${g.title ? ` — continue the ${g.title}` : ''}.`);
   startTurn();

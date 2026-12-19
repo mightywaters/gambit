@@ -1,10 +1,10 @@
 :root {
   --bg: #1c1b19; --bg2: #262421; --card: #2d2a26; --line: #3d3933; --text: #f1ece4; --muted: #a8a096;
-  --accent: #e0a84f; --accent-ink: #1c1b19; --good: #7fbf6a; --bad: #e0645a; --warn: #e6a23c; --info: #6fa8dc;
+  --accent: #eeeed2; --accent-ink: #1c1b19; --good: #7fbf6a; --bad: #e0645a; --warn: #e6a23c; --info: #6fa8dc;
   --arrow-good: #3fa34d; --arrow-bad: #d8453a; --arrow-info: #3b82c4;
   --sq-light: #eeeed2; --sq-dark: #769656; --radius: 14px; --fs: 16px;
 }
-[data-theme="light"] { --bg: #f6f3ee; --bg2: #ffffff; --card: #ffffff; --line: #e3ddd3; --text: #24211d; --muted: #6f675d; --accent: #b9782a; --accent-ink: #fff; }
+[data-theme="light"] { --bg: #f6f3ee; --bg2: #ffffff; --card: #ffffff; --line: #e3ddd3; --text: #24211d; --muted: #6f675d; --accent: #4b4636; --accent-ink: #fbfaf3; }
 html.big-text { --fs: 19px; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; background: var(--bg); color: var(--text); font: var(--fs)/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
@@ -121,3 +121,66 @@ p { margin: .4em 0 .7em; }
 #toast.show { transform: translate(-50%, 0); }
 @media (min-width: 560px) { .grid { grid-template-columns: repeat(3, 1fr); } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* ── Stable layout: nothing above the board changes size ── */
+.hidden { display: none !important; }
+.coach { height: 7.4em; min-height: 0; overflow: hidden; position: relative; }
+.coach-text { height: 100%; overflow-y: auto; -webkit-overflow-scrolling: touch; padding-right: 2px; }
+.coach-more { position: absolute; right: 8px; bottom: 6px; display: none; border: 1px solid var(--line); background: var(--card); color: var(--accent); font: inherit; font-size: .8em; font-weight: 700; border-radius: 8px; padding: 2px 8px; cursor: pointer; box-shadow: 0 -8px 10px var(--card); }
+.coach-full p { margin: .4em 0; }
+.game-top, .pz-info { height: 40px; flex-wrap: nowrap; overflow: hidden; align-items: center; }
+.game-top .chip { flex: none; }
+.op-btn { flex: 1; min-width: 0; height: 36px; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 10px; border-radius: 99px; border: 1.5px solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--card)); color: var(--text); font: inherit; font-size: .85em; cursor: pointer; }
+.op-btn:disabled { border-color: var(--line); background: var(--bg2); color: var(--muted); }
+.op-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.op-go { flex: none; color: var(--accent); font-weight: 700; }
+.btn.tool.quiet { color: var(--muted); background: transparent; font-weight: 500; }
+.lbl { font-size: .78em; text-transform: uppercase; letter-spacing: .06em; color: var(--accent); font-weight: 700; margin: 10px 0 4px; }
+.hint-sec { margin: 8px 0; } .hint-sec h4 { margin: 0 0 2px; font-size: .9em; color: var(--accent); } .hint-sec p { margin: 0; }
+ul.tight { margin: 4px 0; padding-left: 1.2em; } ul.tight li { margin: 2px 0; }
+.mini.sm { max-width: 230px; }
+.center-t { text-align: center; }
+.op-sheet .row { justify-content: center; }
+.seg-btn small { display: block; font-weight: 400; font-size: .75em; opacity: .8; }
+.pc.fly { transition: transform .32s ease-in-out; }
+.board-wrap { contain: layout; }
+
+/* ── Keep upright: when the phone is sideways, rotate the app back to portrait ── */
+html.rot-l, html.rot-r { overflow: hidden; height: 100%; }
+html.rot-l body, html.rot-r body { overflow: hidden; height: 100%; }
+#app { min-height: 100vh; }
+html.rot-l #app, html.rot-r #app { position: fixed; top: 0; left: 0; width: 100vh; height: 100vw; overflow-y: auto; transform-origin: top left; background: var(--bg); }
+html.rot-l #app { transform: rotate(-90deg) translateX(-100%); }
+html.rot-r #app { transform: rotate(90deg) translateY(-100%); }
+
+/* Board textures & piece size */
+.board .tex { position: absolute; inset: 0; z-index: 1; pointer-events: none; background-image: var(--tex-bg, none); background-size: var(--tex-size, auto); opacity: var(--tex-op, 0); mix-blend-mode: normal; }
+:root { --pc-size: 88%; }
+.pc { background-size: var(--pc-size); }
+.board-groups h4 { margin: 12px 0 6px; font-size: .85em; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.sw-board { position: relative; overflow: hidden; }
+.sw-board .tx { position: absolute; inset: 0; }
+.pset.char { background: var(--card); color: var(--text); }
+.colorrow { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 6px 0; }
+.colorrow button { width: 38px; height: 38px; border-radius: 10px; border: 2px solid var(--line); cursor: pointer; }
+.colorrow button.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.colorrow input[type=color] { width: 44px; height: 40px; border: 0; background: none; padding: 0; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip-btn { padding: 8px 12px; border-radius: 99px; background: var(--bg2); border: 1px solid var(--line); color: var(--text); font: inherit; font-size: .88em; cursor: pointer; min-height: 38px; }
+.chip-btn.on { background: var(--accent); color: var(--accent-ink); font-weight: 700; border-color: var(--accent); }
+input[type=range] { width: 100%; accent-color: var(--accent); }
+.pset-imgs img { width: 34px; height: 34px; }
+
+/* Win screen: the Old King knight breathing smoke */
+.modal.win { background: #0b0b0b; border-color: #2a2a2a; color: #f1ece4; }
+.modal.win .stat { background: #161616; border-color: #2a2a2a; }
+.knight-stage { background: #0b0b0b; border-radius: 12px; max-width: 300px; margin: 0 auto 6px; }
+
+/* Opening screen */
+.splash { position: fixed; inset: 0; z-index: 300; background: #0b0b0b; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; cursor: pointer; transition: opacity .45s; }
+.splash.out { opacity: 0; pointer-events: none; }
+.splash-knight { width: min(70vw, 340px); }
+.splash-title { width: min(78vw, 360px); margin-top: 2px; }
+.splash-title svg { display: block; width: 100%; height: auto; }
+.splash-sub { color: #8f8a80; font-size: .9em; }
+.goal-msg { font-weight: 600; }

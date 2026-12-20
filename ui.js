@@ -74,11 +74,12 @@ export function lineChart(points, { w = 320, h: H = 140, color = 'var(--accent)'
 // The Old King breathing smoke (video). mode 'loop' = full breath on repeat; 'splash' = short clip with the smoke.
 export function knightVideo(el, mode = 'loop') {
   const still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const poster = 'knight-inhale-poster.jpg';
+  const lt = document.documentElement.dataset.theme === 'light' ? '-light' : '';   // parchment version for the light look
+  const poster = `knight-inhale${lt}-poster.jpg`;
   if (still) { const img = h('img', { src: poster, alt: 'Colorful crowned knight breathing smoke', class: 'knight-vid' }); el.append(img); return { stop() { img.remove(); } }; }
   const v = h('video', { class: 'knight-vid', muted: true, autoplay: true, playsinline: true, preload: 'auto', poster, 'aria-label': 'Colorful crowned knight breathing smoke', loop: mode === 'loop' });
   v.muted = true; v.defaultMuted = true; v.playsInline = true; v.setAttribute('webkit-playsinline', '');
-  v.src = mode === 'splash' ? 'knight-inhale-splash.mp4' : 'knight-inhale.mp4';
+  v.src = mode === 'splash' ? `knight-inhale${lt}-splash.mp4` : `knight-inhale${lt}.mp4`;
   el.append(v); const p = v.play(); if (p && p.catch) p.catch(() => { });   // if autoplay is blocked (e.g. Low Power Mode) the still picture shows
   return { video: v, stop() { try { v.pause(); } catch (e) { } v.removeAttribute('src'); v.load(); v.remove(); } };
 }

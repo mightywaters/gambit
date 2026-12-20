@@ -26,6 +26,8 @@ function applySettings() {
   applyPieceSet(s.pieceSet, { colors: { w: s.pieceColorW, b: s.pieceColorB }, react: s.reactFaces !== false });
   document.documentElement.style.setProperty('--pc-size', { small: '78%', normal: '88%', large: '97%' }[s.pieceSize || 'normal']);
   document.documentElement.dataset.theme = s.appTheme;
+  // Phone status bar / browser bar match the page: parchment in the light look, ink in the dark look.
+  const tc = document.querySelector('meta[name=theme-color]'); if (tc) tc.content = s.appTheme === 'light' ? '#F3EFE6' : '#121212';
   document.documentElement.classList.toggle('big-text', !!s.bigText);
   applyUpright();
 }
@@ -239,7 +241,7 @@ function settingsView(root) {
 // ── Install page ──
 function installView(root) {
   const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent); const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-  root.append(h('div', { class: 'install-icon' }, h('img', { src: 'icon-192.png', alt: 'Royal Gambit app icon' })), h('h1', {}, 'Add Royal Gambit to your Home Screen'),
+  root.append(h('div', { class: 'install-icon' }, h('img', { src: st.settings.appTheme === 'light' ? 'icon-parchment-192.png' : 'icon-192.png', alt: 'Royal Gambit app icon' })), h('h1', {}, 'Add Royal Gambit to your Home Screen'),
     standalone ? h('div', { class: 'card good' }, '✅ You’re already using Royal Gambit from your Home Screen.') : h('p', { class: 'muted' }, 'Royal Gambit works like a regular app once it’s on your Home Screen: full screen, one tap to open, and it works offline (puzzles need internet unless you save them).'),
     h('div', { class: 'card' + (isIOS ? ' accent' : '') }, h('h3', {}, ' Safari (iPhone & iPad)'), h('ol', {}, h('li', { html: 'Open Royal Gambit in <b>Safari</b>.' }), h('li', { html: 'Tap the <b>Share</b> button (the square with an arrow pointing up). On iPhone it’s at the bottom; on iPad, top right.' }), h('li', { html: 'Scroll down and tap <b>Add to Home Screen</b>.' }), h('li', { html: 'Tap <b>Add</b> in the top-right corner.' }))),
     h('div', { class: 'card' }, h('h3', {}, '🌐 Chrome on iPhone & iPad'), h('ol', {}, h('li', { html: 'Open Royal Gambit in <b>Chrome</b>.' }), h('li', { html: 'Tap the <b>Share</b> button in the address bar (top right).' }), h('li', { html: 'Tap <b>Add to Home Screen</b> (scroll down if you don’t see it).' }), h('li', { html: 'Tap <b>Add</b>.' }))),

@@ -1,13 +1,13 @@
 {
-  "name": "Gambit \u2014 Chess Coach",
-  "short_name": "Gambit",
-  "description": "Play the computer with a live coach, endless puzzles, openings and endgames.",
+  "name": "Royal Gambit — Chess Coach",
+  "short_name": "Royal Gambit",
+  "description": "Play six Court Masters with a live coach, endless puzzles, openings and endgames.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#0b0b0b",
-  "theme_color": "#1c1b19",
+  "theme_color": "#121212",
   "icons": [
     {
       "src": "icon-192.png",

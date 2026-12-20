@@ -184,3 +184,23 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .splash-title svg { display: block; width: 100%; height: auto; }
 .splash-sub { color: #8f8a80; font-size: .9em; }
 .goal-msg { font-weight: 600; }
+
+/* Home screen brand: the Old King knight above the stitched title */
+.brand { display: flex; flex-direction: column; align-items: center; background: #0b0b0b; border-radius: var(--radius); padding: 14px 10px 10px; margin-bottom: 12px; border: 1px solid #262626; }
+.brand-knight { width: 120px; height: auto; }
+.brand-title { width: 190px; margin-top: 2px; }
+.brand-title svg { display: block; width: 100%; height: auto; }
+.install-icon { display: flex; justify-content: center; margin: 6px 0 2px; }
+.install-icon img { width: 96px; height: 96px; border-radius: 22px; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
+
+/* Old King video: its background is #181818, so the screens around it match */
+.knight-vid { display: block; width: 100%; height: auto; background: #181818; }
+.splash { background: #181818; }
+.modal.win, .knight-stage { background: #181818; }
+.knight-stage { max-width: 340px; overflow: hidden; }
+.splash-knight { width: min(88vw, 420px); }
+.knight-vid {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 7%, #000 93%, transparent), linear-gradient(to bottom, transparent, #000 7%, #000 93%, transparent);
+  -webkit-mask-composite: source-in; mask-composite: intersect;
+  mask-image: linear-gradient(to right, transparent, #000 7%, #000 93%, transparent), linear-gradient(to bottom, transparent, #000 7%, #000 93%, transparent);
+}

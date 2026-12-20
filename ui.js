@@ -26,7 +26,7 @@ export function modal({ title, body, buttons = [{ label: 'OK' }], dismissable = 
     back.append(box);
     if (dismissable) back.addEventListener('click', e => { if (e.target === back) close(null); });
     (document.getElementById('app') || document.body).append(back);
-    const first = box.querySelector('.btn'); first && first.focus();
+    const first = box.querySelector('.btn'); first && first.focus({ preventScroll: true }); box.scrollTop = 0;
   });
 }
 
@@ -70,3 +70,39 @@ export function lineChart(points, { w = 320, h: H = 140, color = 'var(--accent)'
     `<text x="8" y="${H - 3}" font-size="11" fill="var(--muted)">${Math.round(min + 30)}</text><text x="8" y="12" font-size="11" fill="var(--muted)">${Math.round(max - 30)}</text>`;
   return svg;
 }
+
+// The Old King breathing smoke (video). mode 'loop' = full breath on repeat; 'splash' = short clip with the smoke.
+export function knightVideo(el, mode = 'loop') {
+  const still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const poster = 'knight-inhale-poster.jpg';
+  if (still) { const img = h('img', { src: poster, alt: 'Colorful crowned knight breathing smoke', class: 'knight-vid' }); el.append(img); return { stop() { img.remove(); } }; }
+  const v = h('video', { class: 'knight-vid', muted: true, autoplay: true, playsinline: true, preload: 'auto', poster, 'aria-label': 'Colorful crowned knight breathing smoke', loop: mode === 'loop' });
+  v.muted = true; v.defaultMuted = true; v.playsInline = true; v.setAttribute('webkit-playsinline', '');
+  v.src = mode === 'splash' ? 'knight-inhale-splash.mp4' : 'knight-inhale.mp4';
+  el.append(v); const p = v.play(); if (p && p.catch) p.catch(() => { });   // if autoplay is blocked (e.g. Low Power Mode) the still picture shows
+  return { video: v, stop() { try { v.pause(); } catch (e) { } v.removeAttribute('src'); v.load(); v.remove(); } };
+}
+
+// Engraved line icons (stroke follows the text color).
+const IC = {
+  home: '<path d="M3 11 12 4l9 7"/><path d="M5 10v10h5v-6h4v6h5V10"/>',
+  play: '<path d="M12 3a2.6 2.6 0 0 1 1.6 4.6C15 8.5 15.8 10 15.8 11.5c0 1.3-.6 2.4-1.5 3.1L16 18H8l1.7-3.4A3.9 3.9 0 0 1 8.2 11.5c0-1.5.8-3 2.2-3.9A2.6 2.6 0 0 1 12 3z"/><path d="M6 21h12M7 18h10"/>',
+  puzzle: '<path d="M4 8h4a2 2 0 1 1 4 0h4v4a2 2 0 1 1 0 4v4h-4a2 2 0 1 0-4 0H4v-4a2 2 0 1 0 0-4z"/>',
+  learn: '<path d="M3 5c3-1 6-1 9 1 3-2 6-2 9-1v14c-3-1-6-1-9 1-3-2-6-2-9-1z"/><path d="M12 6v14"/>',
+  profile: '<circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c1-4 4-6 7.5-6s6.5 2 7.5 6"/>',
+  swords: '<path d="M4 4l10 10M14 14l-2 2 4 4 2-2-4-4M20 4 10 14M10 14l2 2-4 4-2-2 4-4"/>',
+  scroll: '<path d="M7 4h11a2 2 0 0 1 0 4h-1v10a2 2 0 0 1-2 2H6a2 2 0 0 1 0-4h1z"/><path d="M10 9h5M10 12h5M10 15h3"/>',
+  crown: '<path d="M4 18 3 7l5 4 4-6 4 6 5-4-1 11z"/><path d="M4 21h16"/>',
+  book: '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/>',
+  tower: '<path d="M6 21h12M7 21l1-11h8l1 11M6 10V5h3v2h2V5h2v2h2V5h3v5z"/>',
+  flag: '<path d="M5 21V4M5 4h12l-2 4 2 4H5"/>',
+  bulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.3 1 2.1h5c0-.8.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
+  eye: '<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/>',
+  back: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  chart: '<path d="M4 20V4M4 20h16"/><path d="M7 16l4-5 3 3 5-7"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>',
+  phone: '<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/>',
+  share: '<path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 13v7h14v-7"/>',
+};
+export function icon(name, cls = '') { return `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[name] || ''}</svg>`; }

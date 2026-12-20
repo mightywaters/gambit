@@ -137,6 +137,16 @@ export async function packPuzzle(cat, target) {
   return null;
 }
 
+// Puzzle of the Day: the same puzzle all day, chosen near your puzzle rating.
+export async function dailyPuzzle(d = new Date()) {
+  const st = S(); const key = d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+  let hsh = 2166136261; for (const ch of key) { hsh ^= ch.charCodeAt(0); hsh = Math.imul(hsh, 16777619) >>> 0; }
+  const lo = BANDS.slice().sort((a, b) => Math.abs(a + 100 - st.puzzleRating) - Math.abs(b + 100 - st.puzzleRating))[0];
+  let rows; try { rows = await loadBand(lo); } catch (e) { return null; }
+  const pool = rows.filter(r => r.themes.some(t => /^mateIn[23]$/.test(t))); const list = pool.length ? pool : rows;
+  try { const p = fromPack(list[hsh % list.length]); p.daily = key; return p; } catch (e) { return null; }
+}
+
 export function builtIn() {
   return Object.entries(PUZZLE_DATA).map(([id, d]) => ({ id: 'b_' + id, fen: d.fen, solution: d.line, alts: d.alts, rating: 700, themes: [(PUZZLE_SEEDS[id] || {}).theme || 'Tactic'], title: (PUZZLE_SEEDS[id] || {}).title, hint: (PUZZLE_SEEDS[id] || {}).hint, source: 'built-in' }));
 }

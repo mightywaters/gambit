@@ -1,7 +1,8 @@
 // Play the computer with a live coach, then review the game.
 import { Chess } from './chess.js';
-import { Board } from './board.js';
-import { h, modal, toast, sound } from './ui.js';
+import { Board, pieceImg, applyBoardTheme } from './board.js';
+import { MASTERS, masterById, levelFor, strengthChoices, masterMove, taunt, medallion, COLORWAYS } from './masters.js';
+import { h, modal, toast, sound, knightVideo, icon } from './ui.js';
 import { S, save } from './store.js';
 import { LEVELS, botMove, winPct } from './engine.js';
 import { describeTactic, explainThreat, explainGood, hangingPieces, nullMoveFen, classify, LABEL, praise, uciToMove, material, NAME } from './coach.js';
@@ -22,46 +23,100 @@ export function openingName(sans) {
   return best;
 }
 
+export function crestImg(m) { const light = document.documentElement.dataset.theme === 'light'; return pieceImg('cburnett', (light ? 'b' : 'w') + (m ? m.crest : 'P')); }
+export function medalHtml(m, size = 52) { return medallion(m || PRACTICE, size, crestImg(m || PRACTICE)); }
+const PRACTICE = { id: 'practice', name: 'Practice bot', board: 'charcoal-ink', crest: 'P' };
+
 export function playSetup(root, ctx) {
-  const st = S(); let color = 'w'; let lvl = LEVELS.findIndex(l => l.elo >= Math.min(st.rating + 100, 2400)); if (lvl < 0) lvl = 2;
+  const st = S();
+  let lvl = LEVELS.findIndex(l => l.elo >= Math.min(st.rating + 100, 2400)); if (lvl < 0) lvl = 2;
   const opt = Object.assign({}, st.settings);
-  const colorBtns = h('div', { class: 'seg' }, [['w', '♔ White'], ['r', '🎲 Random'], ['b', '♚ Black']].map(([v, l]) => h('button', { class: 'seg-btn' + (v === color ? ' on' : ''), onclick: e => { color = v; [...colorBtns.children].forEach(b => b.classList.remove('on')); e.currentTarget.classList.add('on'); } }, l)));
-  const lvlList = h('div', { class: 'levels' }, LEVELS.map((L, i) => h('button', { class: 'level' + (i === lvl ? ' on' : ''), onclick: e => { lvl = i; [...lvlList.children].forEach(b => b.classList.remove('on')); e.currentTarget.classList.add('on'); } }, h('b', {}, `≈${L.elo}`), h('span', {}, L.name))));
-  const tog = (k, label, sub) => h('label', { class: 'toggle' }, h('input', { type: 'checkbox', checked: opt[k], onchange: e => { opt[k] = e.target.checked; st.settings[k] = e.target.checked; save(); } }), h('span', { class: 'tg' }), h('div', {}, h('b', {}, label), h('div', { class: 'muted small' }, sub)));
+  const tog = (k, label, sub) => h('label', { class: 'toggle' }, h('input', { type: 'checkbox', checked: opt[k] !== false, onchange: e => { opt[k] = e.target.checked; st.settings[k] = e.target.checked; save(); } }), h('span', { class: 'tg' }), h('div', {}, h('b', {}, label), h('div', { class: 'muted small' }, sub)));
+  const colorSeg = (get, put) => { const seg = h('div', { class: 'seg' }, [['w', '♔ White'], ['r', '🎲 Random'], ['b', '♚ Black']].map(([v, l]) => h('button', { class: 'seg-btn' + (v === get() ? ' on' : ''), onclick: e => { put(v); [...seg.children].forEach(b => b.classList.remove('on')); e.currentTarget.classList.add('on'); } }, l))); return seg; };
+  const pickColor = c => c === 'r' ? (Math.random() < .5 ? 'w' : 'b') : c;
+
+  // Tapping a master opens their challenge card.
+  async function challenge(m) {
+    st.settings.lastMaster = m.id; save();
+    let color = st.settings.lastColor || 'w'; const choices = strengthChoices(m, st.rating); let elo = choices[0];
+    const strRow = h('div', { class: 'str-row' }, choices.map((e, i) => h('button', { class: 'chip-btn' + (e === elo ? ' on' : ''), onclick: ev => { elo = e; [...strRow.children].forEach(b => b.classList.remove('on')); ev.currentTarget.classList.add('on'); } }, i === 0 ? `Your level ≈${e}` : e === m.elo ? `Full strength ${e}` : `≈${e}`)));
+    const body = h('div', { class: 'm-detail' },
+      h('div', { class: 'center-t', html: medalHtml(m, 92) }), h('div', { class: 'm-title center-t' }, m.title),
+      h('p', { class: 'm-quote' }, '“' + m.taunts.opening[0] + '”'),
+      h('p', {}, m.bio),
+      h('div', { class: 'lbl' }, 'What to expect'), h('ul', { class: 'tight' }, m.expect.map(x => h('li', {}, x))),
+      h('div', { class: 'lbl' }, 'How to beat ' + m.name.split(' ').pop()), h('p', {}, m.beat),
+      h('div', { class: 'lbl' }, 'Signature openings'), h('p', { class: 'small' }, signature(m)),
+      h('div', { class: 'lbl' }, 'Strength'), h('p', { class: 'muted small' }, `Same style at every strength. “Your level” slips about as often as a ${choices[0]} player.`), strRow,
+      h('div', { class: 'lbl' }, 'You play'), colorSeg(() => color, v => { color = v; st.settings.lastColor = v; save(); }));
+    const v = await modal({ title: m.name, body, cls: 'sheet', buttons: [{ label: 'Begin the match', value: 'go', cls: 'primary' }, { label: 'Not now', value: null }] });
+    if (v === 'go') ctx.go('play-game', { color: pickColor(color), master: m.id, elo });
+  }
+  async function practice() {
+    let color = st.settings.lastColor || 'w';
+    const lvlList = h('div', { class: 'levels' }, LEVELS.map((L, i) => h('button', { class: 'level' + (i === lvl ? ' on' : ''), onclick: e => { lvl = i; [...lvlList.children].forEach(b => b.classList.remove('on')); e.currentTarget.classList.add('on'); } }, h('b', {}, `≈${L.elo}`), h('span', {}, L.name))));
+    const body = h('div', {}, h('p', { class: 'muted small' }, `A plain computer opponent. Your estimated rating: ${st.rating}. Try a level a bit above you.`), lvlList, h('div', { class: 'lbl' }, 'You play'), colorSeg(() => color, v => { color = v; st.settings.lastColor = v; save(); }));
+    const v = await modal({ title: 'Practice bots', body, cls: 'sheet', buttons: [{ label: 'Start game', value: 'go', cls: 'primary' }, { label: 'Not now', value: null }] });
+    if (v === 'go') ctx.go('play-game', { color: pickColor(color), level: lvl });
+  }
+  const roster = h('div', { class: 'roster' },
+    MASTERS.map(m => h('button', { class: 'master' + (st.settings.lastMaster === m.id ? ' on' : ''), onclick: () => challenge(m) },
+      h('span', { html: medalHtml(m, 56) }),
+      h('div', { class: 'm-body' }, h('div', { class: 'm-name' }, h('span', {}, m.name), h('span', { class: 'm-elo' }, 'ELO ' + m.elo)), h('div', { class: 'm-title' }, m.title), h('div', { class: 'm-style' }, m.playStyle)))),
+    h('button', { class: 'master', onclick: practice }, h('span', { html: medalHtml(null, 56) }),
+      h('div', { class: 'm-body' }, h('div', { class: 'm-name' }, h('span', {}, 'Practice bots'), h('span', { class: 'm-elo' }, '≈400–2400')), h('div', { class: 'm-title' }, 'No personality, just a strength level'), h('div', { class: 'm-style' }, 'Plain computer opponent'))));
   root.append(
-    h('h1', {}, 'Play the computer'),
-    st.current ? h('div', { class: 'card accent' }, h('b', {}, 'You have a game in progress.'), h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: () => ctx.go('play-game', { resume: true }) }, 'Resume'), h('button', { class: 'btn', onclick: () => { st.current = null; save(); ctx.go('play'); } }, 'Discard'))) : null,
-    h('div', { class: 'card' }, h('h3', {}, 'Your color'), colorBtns),
-    h('div', { class: 'card' }, h('h3', {}, 'Computer strength'), h('p', { class: 'muted small' }, `Your estimated rating: ${st.rating}. Try a level a bit above you, and move up when you win most games.`), lvlList),
+    h('h1', {}, 'The Royal Court'),
+    st.current ? h('div', { class: 'card accent' }, h('b', {}, 'You have a match in progress.'), h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: () => ctx.go('play-game', { resume: true }) }, 'Resume'), h('button', { class: 'btn', onclick: () => { st.current = null; save(); ctx.go('play'); } }, 'Discard'))) : null,
+    h('p', { class: 'muted center-t' }, 'Choose your opponent. Every Court Master plays in their own way — and can play at your level.'),
+    roster,
     h('div', { class: 'card' }, h('h3', {}, 'Coach'),
       tog('safetyNet', 'Safety Net', 'Stops you before a blunder and explains why, so you can take it back.'),
-      tog('pointChances', 'Point out chances', 'Tells you when the computer leaves something you can win.'),
-      tog('showHanging', 'Show hanging pieces', 'Red glow on your pieces that can be taken for free.'),
-      tog('evalBar', 'Evaluation bar', 'Shows who is better.'), tog('openingCoach', 'Opening coach', 'Shows how to beat the opening the computer plays.')),
-    h('button', { class: 'btn primary big', onclick: () => { const c = color === 'r' ? (Math.random() < .5 ? 'w' : 'b') : color; ctx.go('play-game', { color: c, level: lvl }); } }, 'Start game'),
+      tog('pointChances', 'Point out chances', 'Tells you when your opponent leaves something you can win.'),
+      tog('openingCoach', 'Opening coach', 'Shows how to beat the opening your opponent plays.'),
+      tog('masterBoard', 'Use their board', 'Each Court Master brings their own board colorway.')),
   );
 }
+function signature(m) { return ({
+  'lady-eleanor': "King's Gambit · Vienna Gambit · Italian: Fried Liver Attack",
+  'sir-arthur': "Queen's Gambit Declined · Caro-Kann · Ruy Lopez (Closed)",
+  'baron-blackwood': "Sicilian Dragon · King's Indian · Nimzo-Indian",
+  'grandmaster-vane': 'Ruy Lopez: Marshall · Catalan · French: Winawer',
+  'duchess-isolde': "Englund Gambit · Stafford Gambit · Bird's Opening",
+  'archbishop-aldric': "Scotch Game · Queen's Gambit Accepted · Four Knights Scotch" })[m.id] || ''; }
 
 export function playView(root, ctx, params = {}) {
   const st = S(); const set = st.settings;
   let g; // game state
   if (params.resume && st.current) { g = st.current; }
-  else g = { color: params.color || 'w', level: params.level ?? 2, startFen: params.fen || new Chess().fen(), moves: [], info: [], title: params.title || null };
+  else g = { color: params.color || 'w', level: params.level ?? 2, master: params.master || null, elo: params.elo || null, startFen: params.fen || new Chess().fen(), moves: [], info: [], title: params.title || null };
   const chess = new Chess(g.startFen); for (const u of g.moves) uciToMove(chess, u);
-  const level = LEVELS[g.level]; const me = g.color, bot = me === 'w' ? 'b' : 'w';
+  const master = g.master ? masterById(g.master) : null;
+  const level = master ? levelFor(g.elo || master.elo) : LEVELS[g.level]; const me = g.color, bot = me === 'w' ? 'b' : 'w';
+  const fromStart = g.startFen === new Chess().fen();
   let pre = null; let busy = false; let pendingOpeningNote = null; let lastUserMoveAt = 0; let over = false; let token = 0; let hintStage = 0;
 
   const { el: coach, set: setCoach, append: appendCoach } = coachBox('♞', 'Your move.');
   const opBtn = h('button', { class: 'op-btn hidden', onclick: () => { const c = coachFor(curOpening); if (c) openingSheet(c, me, ctx); } }, '');
-  const top = h('div', { class: 'game-top' }, h('span', { class: 'chip' }, `🤖 ${level.name} ≈${level.elo}`), opBtn);
+  const sayEl = h('div', { class: 'plate-say' }, '');
+  const capEl = h('div', { class: 'capt' }), matEl = h('div', { class: 'mat' });
+  const plate = h('div', { class: 'plate' }, h('span', { html: medalHtml(master, 56) }),
+    h('div', { class: 'plate-body' }, h('div', { class: 'plate-name' }, master ? master.name : `${level.name} bot`),
+      h('div', { class: 'plate-sub' }, master ? `${master.title} · plays ≈${level.elo}` : `Practice bot · ≈${level.elo}`), sayEl),
+    h('div', { class: 'plate-cap' }, capEl, matEl));
+  function say(kind, chance = 1) { if (!master || Math.random() > chance) return; const t = taunt(master, kind); if (!t) return; sayEl.classList.add('fade'); setTimeout(() => { sayEl.textContent = '“' + t + '”'; sayEl.classList.remove('fade'); }, 250); }
+  if (master) sayEl.textContent = '“' + (g.moves.length ? master.taunts.opening[0] : taunt(master, 'opening')) + '”';
+  else sayEl.textContent = 'Plain computer opponent.';
+  if (master && set.masterBoard !== false) { applyBoardTheme(master.board, null, 1, set.printTexture !== false); ctx.onLeave(() => ctx.applySettings && ctx.applySettings()); }
+  const top = h('div', { class: 'game-top' }, opBtn);
   let curOpening = null;
   const evalFill = h('div', { class: 'eval-fill' }); const evalBar = h('div', { class: 'eval-bar' + (set.evalBar ? '' : ' hidden') }, evalFill);
   const boardEl = h('div'); const boardRow = h('div', { class: 'board-row' }, evalBar, boardEl);
   const movesEl = h('div', { class: 'movelist' });
-  const btn = (label, fn, cls = '') => h('button', { class: 'btn tool ' + cls, onclick: fn }, label);
+  const btn = (ic, label, fn, cls = '') => h('button', { class: 'btn tool ' + cls, onclick: fn, html: icon(ic, 'ti') + '<span>' + label + '</span>' });
   const tools = h('div', { class: 'tools' },
-    btn('💡 Hint', () => hint()), btn('Threats', () => threat(), 'quiet'), btn('↩️ Take back', () => takeBack()), btn('☰', () => menu()));
-  root.append(top, coach, boardRow, tools, movesEl);
+    btn('bulb', 'Hint', () => hint()), btn('eye', 'Threats', () => threat(), 'quiet'), btn('back', 'Take back', () => takeBack()), btn('menu', 'Menu', () => menu()));
+  root.append(plate, top, coach, boardRow, tools, movesEl);
 
   const board = new Board(boardEl, {
     orientation: me, coords: set.coords, animate: set.animate,
@@ -72,6 +127,15 @@ export function playView(root, ctx, params = {}) {
   ctx.onLeave(() => { token++; board.destroy(); });
 
   function persist() { st.current = over ? null : g; save(); }
+  function sanList() { const c = new Chess(g.startFen); const out = []; for (const u of g.moves) { const mv = uciToMove(c, u); out.push(mv ? mv.san : u); } return out; }
+  const GLY = { w: { q: '♕', r: '♖', b: '♗', n: '♘', p: '♙' }, b: { q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' } }, PV = { q: 9, r: 5, b: 3, n: 3, p: 1 }, FULL = { q: 1, r: 2, b: 2, n: 2, p: 8 };
+  function drawCaptured() {
+    const cnt = { w: { q: 0, r: 0, b: 0, n: 0, p: 0 }, b: { q: 0, r: 0, b: 0, n: 0, p: 0 } };
+    for (const row of chess.board()) for (const pc of row) if (pc && pc.type !== 'k') cnt[pc.color][pc.type]++;
+    let s = ''; for (const t of ['q', 'r', 'b', 'n', 'p']) s += GLY[me][t].repeat(Math.max(0, FULL[t] - cnt[me][t])); // my pieces they took
+    const mat = c => Object.entries(cnt[c]).reduce((a, [t, n]) => a + PV[t] * n, 0); const d = mat(bot) - mat(me);
+    capEl.textContent = s; matEl.textContent = d > 0 ? '+' + d : '';
+  }
   function lastMoveObj() { const hst = chess.history({ verbose: true }); const l = hst[hst.length - 1]; return l ? { from: l.from, to: l.to } : null; }
   function refresh(anim = false) {
     board.setPosition(chess.fen(), lastMoveObj(), anim); board.setArrows([]);
@@ -79,9 +143,10 @@ export function playView(root, ctx, params = {}) {
     const sans = new Chess(g.startFen); const list = []; for (const u of g.moves) { const mv = uciToMove(sans, u); list.push(mv ? mv.san : u); }
     const name = g.title || openingName(list); curOpening = name;
     const oc = set.openingCoach !== false ? coachFor(name) : null;
-    if (name) { opBtn.classList.remove('hidden'); opBtn.innerHTML = ''; opBtn.append(h('span', { class: 'op-name' }, '📖 ' + name), oc ? h('span', { class: 'op-go' }, oc.by === me ? 'Tips ›' : 'How to beat it ›') : null); opBtn.disabled = !oc; }
+    if (name) { opBtn.classList.remove('hidden'); opBtn.innerHTML = ''; opBtn.append(h('span', { class: 'op-name', html: icon('book', 'ti') + ' ' + name })); if (oc) opBtn.append(h('span', { class: 'op-go' }, oc.by === me ? 'Tips ›' : 'How to beat it ›')); opBtn.disabled = !oc; }
     else opBtn.classList.add('hidden');
     if (oc && oc.by !== me && g.coachedOpening !== oc.key) { g.coachedOpening = oc.key; pendingOpeningNote = `They’re playing <b>${oc.title}</b>. Tap <b>How to beat it</b> above to see the setup and your plan.`; }
+    drawCaptured();
     movesEl.innerHTML = ''; const startBlack = g.startFen.split(' ')[1] === 'b';
     list.forEach((s, i) => { const ply = i + (startBlack ? 1 : 0); if (ply % 2 === 0) movesEl.append(h('span', { class: 'mn' }, (Math.floor(ply / 2) + 1) + '.')); const inf = g.info[i]; movesEl.append(h('span', { class: 'mv ' + (inf && inf.cls && inf.cls !== 'ok' && inf.by === 'me' ? 'c-' + inf.cls : '') }, s)); });
     movesEl.scrollLeft = 1e6;
@@ -139,6 +204,7 @@ export function playView(root, ctx, params = {}) {
       }
     }
     g.info.push(info); persist();
+    if (cls === 'blunder') say('blunder', .8);
     // coach message
     const d = describeTactic(fenBefore, uci);
     if (cls === 'best') setCoach(`<b>Best move!</b> ${d.text ? cap(d.text) + '.' : praise(d.tags)}`, 'good');
@@ -153,14 +219,16 @@ export function playView(root, ctx, params = {}) {
 
   async function botTurn(extra = 0) {
     busy = true; const my = ++token;
-    const u = await botMove(ctx.engine, chess, level);
+    const u = master ? await masterMove(ctx.engine, chess, level, master, fromStart ? sanList() : ['?'], bot) : await botMove(ctx.engine, chess, level);
     if (my !== token || !u) return;
-    const wait = oppDelay() + extra - (Date.now() - (lastUserMoveAt || Date.now()));
+    const pace = master ? Math.max(0.6, Math.min(1.35, master.ai.thinkingTimeMs / 1500)) : 1;
+    const wait = oppDelay() * pace + extra - (Date.now() - (lastUserMoveAt || Date.now()));
     if (wait > 0) { await sleep(wait); if (my !== token) return; }
     const mv = uciToMove(chess, u); if (!mv) return;
     g.moves.push(mv.from + mv.to + (mv.promotion || '')); g.info.push({ by: 'bot' }); persist();
     sound(mv.captured ? 'capture' : chess.inCheck() ? 'check' : 'move');
     refresh(true);
+    if (chess.inCheck()) say('check', .7); else if (mv.captured) say('capture', .45);
     const keepCoach = coach.classList.contains('bad') || coach.classList.contains('warn') || coach.classList.contains('info');
     const theyTxt = `They played <b>${mv.san}</b>. ${chess.inCheck() ? '<b>Check!</b> Deal with the check first.' : 'Your move.'}`;
     if (pendingOpeningNote) { setCoach(`${theyTxt}<br>${pendingOpeningNote}`, 'chance'); pendingOpeningNote = null; }
@@ -183,7 +251,7 @@ export function playView(root, ctx, params = {}) {
     over = true; busy = true; persist();
     let result, msg;
     if (g.resigned) { result = 'loss'; msg = 'You resigned.'; }
-    else if (chess.isCheckmate()) { result = chess.turn() === me ? 'loss' : 'win'; msg = result === 'win' ? 'Checkmate — you won! 🎉' : 'Checkmate. The computer won this one.'; }
+    else if (chess.isCheckmate()) { result = chess.turn() === me ? 'loss' : 'win'; msg = result === 'win' ? 'Checkmate — you won! 🎉' : `Checkmate. ${master ? master.name : 'The computer'} won this one.`; }
     else { result = 'draw'; msg = chess.isStalemate() ? 'Stalemate — it’s a draw.' : chess.isThreefoldRepetition() ? 'Draw by repetition.' : chess.isInsufficientMaterial() ? 'Draw — not enough material to checkmate.' : 'Draw.'; }
     sound(result === 'win' ? 'good' : 'end');
     finishGame(result, msg);
@@ -195,9 +263,10 @@ export function playView(root, ctx, params = {}) {
     const acc = mine.length ? Math.round(mine.reduce((a, i) => a + Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * i.drop) - 3.1669)), 0) / mine.length) : 0;
     const blunders = mine.filter(i => i.cls === 'blunder').length, mistakes = mine.filter(i => i.cls === 'mistake').length;
     const score = result === 'win' ? 1 : result === 'draw' ? .5 : 0;
+    const parting = master && result !== 'draw' ? taunt(master, result === 'loss' ? 'victory' : 'defeat') : null; if (parting) sayEl.textContent = '“' + parting + '”';
     const exp = 1 / (1 + 10 ** ((level.elo - st.rating) / 400)); const K = st.games.length < 10 ? 40 : 24;
     const old = st.rating; if (!g.title) { st.rating = Math.max(100, Math.round(st.rating + K * (score - exp))); st.ratingHistory.push({ t: Date.now(), r: st.rating }); }
-    const rec = { t: Date.now(), result, color: me, level: level.elo, accuracy: acc, blunders, mistakes, moves: g.moves.length, netSaves: g.netSaves || 0, moveList: g.moves, startFen: g.startFen, info: g.info.map(i => ({ by: i.by, cls: i.cls, fen: i.fen, uci: i.uci, best: i.best, bestPv: i.bestPv, why: i.why, better: i.better, drop: i.drop })) };
+    const rec = { t: Date.now(), result, color: me, level: level.elo, master: g.master || null, accuracy: acc, blunders, mistakes, moves: g.moves.length, netSaves: g.netSaves || 0, moveList: g.moves, startFen: g.startFen, info: g.info.map(i => ({ by: i.by, cls: i.cls, fen: i.fen, uci: i.uci, best: i.best, bestPv: i.bestPv, why: i.why, better: i.better, drop: i.drop })) };
     st.games.push(rec); if (st.games.length > 100) st.games.shift(); st.current = null; save();
     setCoach(`<b>${msg}</b>`, result === 'win' ? 'good' : '');
     const diff = st.rating - old;
@@ -205,11 +274,11 @@ export function playView(root, ctx, params = {}) {
     const milestone = !g.title && old < 1000 && st.rating >= 1000 && !st.reached1000;
     if (milestone) { st.reached1000 = Date.now(); save(); }
     // After a WIN (or reaching 1000): the crowned knight breathes smoke on a dark background.
-    const stage = (result === 'win' || milestone) && window.KnightSmoke ? h('div', { class: 'knight-stage' }) : null;
-    let knight = null; if (stage) { try { knight = window.KnightSmoke.mount(stage); } catch (e) { } }
+    const stage = (result === 'win' || milestone) ? h('div', { class: 'knight-stage' }) : null;
+    let knight = null; if (stage) { try { knight = knightVideo(stage, 'loop'); } catch (e) { } }
     modal({
       title: milestone ? '🏆 You reached 1000!' : msg, cls: stage ? 'win' : '',
-      body: h('div', {}, stage, h('div', { class: 'stat-row' }, stat('Accuracy', acc + '%'), stat('Blunders', blunders), stat('Mistakes', mistakes)),
+      body: h('div', {}, stage, parting ? h('p', { class: 'm-quote' }, `“${parting}” — ${master.name}`) : null, h('div', { class: 'stat-row' }, stat('Accuracy', acc + '%'), stat('Blunders', blunders), stat('Mistakes', mistakes)),
         milestone ? h('p', { class: 'goal-msg' }, `${msg} Your rating is now ${st.rating}. You hit your goal — next stop: 1200.`) : null,
         !g.title && !milestone ? h('p', {}, `Your estimated rating: ${st.rating} (${diff >= 0 ? '+' : ''}${diff}).`) : null,
         g.netSaves ? h('p', { class: 'muted small' }, `The Safety Net saved you ${g.netSaves} time${g.netSaves > 1 ? 's' : ''}. Your goal: catch those yourself before the net does.`) : null),

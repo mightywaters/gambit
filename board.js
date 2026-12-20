@@ -6,6 +6,12 @@ import { texture } from './textures.js';
 import { hangingPieces } from './coach.js';
 
 export const BOARD_THEMES = {
+  'charcoal-ink': { name: 'Charcoal Ink', light: '#FAF7F0', dark: '#2B2B2B', print: true, group: 'Royal Gambit' },
+  'rose-vellum': { name: 'Rose Vellum', light: '#FAF7F0', dark: '#D95B87', print: true, group: 'Royal Gambit' },
+  'royal-cobalt': { name: 'Royal Cobalt', light: '#FAF7F0', dark: '#2C5AA0', print: true, group: 'Royal Gambit' },
+  'emerald-felt': { name: 'Emerald Felt', light: '#FAF7F0', dark: '#2E6F56', print: true, group: 'Royal Gambit' },
+  'cinnabar-wash': { name: 'Cinnabar Wash', light: '#FAF7F0', dark: '#B84A39', print: true, group: 'Royal Gambit' },
+  'imperial-ochre': { name: 'Imperial Ochre', light: '#FAF7F0', dark: '#C4943A', print: true, group: 'Royal Gambit' },
   green: { name: 'Tournament Green', light: '#eeeed2', dark: '#769656', note: 'chess.com style', group: 'Colors' },
   brown: { name: 'Classic Brown', light: '#f0d9b5', dark: '#b58863', note: 'Lichess style', group: 'Colors' },
   blue: { name: 'Blue', light: '#dee3e6', dark: '#8ca2ad', note: 'Lichess style', group: 'Colors' },
@@ -46,7 +52,7 @@ export const BOARD_THEMES = {
   neon: { name: 'Neon Arcade', light: '#1a1630', dark: '#120f22', tex: 'neon', op: 1, arg: '#ff4fd8', group: 'Fun & Textured' },
   grass: { name: 'Lawn Grass', light: '#b8d98a', dark: '#5d9b3f', tex: 'grass', op: .4, group: 'Fun & Textured' },
 };
-export const BOARD_GROUPS = ['Colors', 'Wood', 'Marble & Stone', 'Pink & Pastel', 'Fun & Textured'];
+export const BOARD_GROUPS = ['Royal Gambit', 'Colors', 'Wood', 'Marble & Stone', 'Pink & Pastel', 'Fun & Textured'];
 export function themeOf(id, custom) { return id === 'custom' && custom ? { name: 'My Board', light: custom.light, dark: custom.dark, tex: custom.tex, op: 1, arg: custom.tex === 'neon' ? '#ff4fd8' : undefined } : (BOARD_THEMES[id] || BOARD_THEMES.green); }
 export function texStyle(t, strength = 1) { const x = texture(t.tex || 'none', t.arg); return { bg: x.bg, size: x.size, op: t.tex ? Math.min(1, (t.op ?? 1) * strength) : 0 }; }
 
@@ -66,8 +72,8 @@ export function applyPieceSet(id, opts = {}) {
   }
 }
 export function pieceImg(setId, code, colors) { const svg = CHAR_SETS[setId] ? charSvg(setId, code, null, colors) : (PIECE_SETS[setId] || PIECE_SETS.cburnett).svg[code]; return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); }
-export function applyBoardTheme(id, custom, strength = 1) {
-  const t = themeOf(id, custom); const r = document.documentElement.style; const x = texStyle(t, strength);
+export function applyBoardTheme(id, custom, strength = 1, printOn = true) {
+  const t = themeOf(id, custom); document.documentElement.dataset.print = t.print && printOn ? 'on' : 'off'; const r = document.documentElement.style; const x = texStyle(t, strength);
   r.setProperty('--sq-light', t.light); r.setProperty('--sq-dark', t.dark);
   r.setProperty('--tex-bg', x.bg); r.setProperty('--tex-size', x.size); r.setProperty('--tex-op', x.op);
 }
@@ -77,7 +83,7 @@ export class Board {
   constructor(el, opts = {}) {
     this.el = el; this.opts = Object.assign({ orientation: 'w', coords: true, animate: true }, opts);
     this.chess = new Chess(); this.sel = null; this.marks = {}; this.arrows = []; this.lastMove = null;
-    el.classList.add('board-wrap'); el.innerHTML = '';
+    el.classList.add('board-wrap'); if (this.opts.frame !== false) el.classList.add('framed'); el.innerHTML = '';
     this.grid = document.createElement('div'); this.grid.className = 'board';
     this.svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); this.svg.setAttribute('viewBox', '0 0 8 8'); this.svg.classList.add('arrows');
     this.svg.innerHTML = '<defs><marker id="ah-g" markerWidth="4" markerHeight="4" refX="2.2" refY="2" orient="auto"><path d="M0,0 L4,2 L0,4 z" fill="var(--arrow-good)"/></marker><marker id="ah-r" markerWidth="4" markerHeight="4" refX="2.2" refY="2" orient="auto"><path d="M0,0 L4,2 L0,4 z" fill="var(--arrow-bad)"/></marker><marker id="ah-b" markerWidth="4" markerHeight="4" refX="2.2" refY="2" orient="auto"><path d="M0,0 L4,2 L0,4 z" fill="var(--arrow-info)"/></marker></defs><g class="ar"></g>';

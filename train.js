@@ -6,7 +6,7 @@ import { S, save } from './store.js';
 import { OPENINGS, OPENING_GROUPS, parseLine } from './openings.js';
 import { MIDDLEGAME, PUZZLE_SEEDS } from './middlegame.js';
 import { ENDGAMES, PAWN_DRILLS, randomDrill } from './endgame.js';
-import { CATEGORIES, ALL_CATS, THEME_NAMES, THEME_TIPS, nextPuzzle, updatePuzzleRating, recordResult, builtIn, saveForOffline } from './puzzles.js';
+import { CATEGORIES, ALL_CATS, THEME_NAMES, THEME_TIPS, nextPuzzle, updatePuzzleRating, recordResult, builtIn, saveForOffline, dailyPuzzle } from './puzzles.js';
 import { PUZZLE_DATA } from './puzzledata.js';
 import { uciToMove, describeTactic, explainGood } from './coach.js';
 import { LEVELS } from './engine.js';
@@ -188,9 +188,25 @@ export function drillView(root, ctx, { kind, fen }) {
 }
 
 // ───────────── PUZZLES ─────────────
+// "Puzzle of the Day" card with a small board; used on Home and Puzzles.
+export function dailyCard(ctx) {
+  const st = S(); const bEl = h('div', { class: 'mini' }); const txt = h('div', { class: 'daily-txt' }, h('div', { class: 'lbl2' }, 'Puzzle of the Day'), h('div', { class: 'muted small' }, 'Loading…'));
+  const card = h('div', { class: 'card daily' }, bEl, txt);
+  dailyPuzzle().then(p => {
+    if (!p) { card.remove(); return; }
+    const c = new Chess(p.fen); const b = new Board(bEl, { coords: false, animate: false, orientation: c.turn(), movable: () => null }); ctx.onLeave(() => b.destroy()); b.setPosition(p.fen, { from: p.last.slice(0, 2), to: p.last.slice(2, 4) });
+    const mate = (p.themes || []).find(t => /^mateIn\d/.test(t)); const done = st.solvedIds.includes(p.id);
+    txt.innerHTML = '';
+    txt.append(h('div', { class: 'lbl2' }, 'Puzzle of the Day'), h('div', { class: 'muted small' }, mate ? THEME_NAMES[mate] || 'Checkmate' : 'Best move'),
+      h('p', { class: 'small' }, `${c.turn() === 'w' ? 'White' : 'Black'} to move${mate ? ' · ' + (THEME_NAMES[mate] || '') : ''}. Rated ${p.rating}.`),
+      h('button', { class: 'btn' + (done ? '' : ' primary'), onclick: () => ctx.go('puzzle', { daily: 1, cat: 'mix' }) }, done ? 'Solved ✓ Again' : 'Solve'));
+  });
+  return card;
+}
+
 export function puzzlesHome(root, ctx) {
   const st = S(); let shift = st.settings.puzzleShift || 0;
-  root.append(h('h1', {}, 'Puzzles'),
+  root.append(h('h1', {}, 'Puzzles'), dailyCard(ctx),
     h('div', { class: 'card rating-card' }, h('div', {}, h('div', { class: 'muted small' }, 'Puzzle rating'), h('div', { class: 'big-num' }, st.puzzleRating)),
       h('div', { class: 'muted small' }, navigator.onLine === false ? '📴 Offline: using the built-in pack of 30,000 puzzles.' : '♾️ Endless puzzles from the Lichess library (millions of real-game positions), matched to your level. 30,000 more are built in for offline use.')));
   const seg = h('div', { class: 'seg' }, [[-250, 'Easier'], [0, 'My level'], [250, 'Harder']].map(([v, l]) => h('button', { class: 'seg-btn' + (shift === v ? ' on' : ''), onclick: e => { shift = v; st.settings.puzzleShift = v; save(); [...seg.children].forEach(b => b.classList.remove('on')); e.currentTarget.classList.add('on'); } }, l)));
@@ -211,8 +227,8 @@ export function puzzlesHome(root, ctx) {
 
 export function puzzleView(root, ctx, params) {
   const st = S(); const cat = ALL_CATS.find(c => c.id === params.cat);
-  let lastLesson = null; let p = null, chess = null, step = 0, failed = false, solvedFlag = false, busy = true, hintStage = 0, streak = 0;
-  root.append(h('h1', { class: 'small-h' }, cat ? `${cat.icon} ${cat.name}` : 'Puzzle'));
+  let dailyDone = false; let lastLesson = null; let p = null, chess = null, step = 0, failed = false, solvedFlag = false, busy = true, hintStage = 0, streak = 0;
+  root.append(h('h1', { class: 'small-h' }, params.daily ? 'Puzzle of the Day' : cat ? `${cat.icon} ${cat.name}` : 'Puzzle'));
   const info = h('div', { class: 'pz-info' });
   const { el: note, set: setNote } = coachBox('🧩', 'Loading puzzle…');
   const boardEl = h('div'); const tools = h('div', { class: 'tools' });
@@ -228,6 +244,7 @@ export function puzzleView(root, ctx, params) {
     busy = true; failed = false; solvedFlag = false; step = 0; hintStage = 0; board.setArrows([]); board.setMarks({});
     setNote('<span class="thinking">Finding a puzzle…</span>');
     if (params.fixed) { const b = builtIn().find(x => x.id === params.fixed); p = b; }
+    else if (params.daily && !dailyDone) { dailyDone = true; p = await dailyPuzzle(); }
     else p = await nextPuzzle(params.cat, st.settings.puzzleShift || 0);
     if (!p || p.empty) { setNote(p ? p.msg : 'No puzzle found.', 'warn'); return; }
     chess = new Chess(p.fen);

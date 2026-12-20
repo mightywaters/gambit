@@ -5,21 +5,24 @@ import { Engine } from './engine.js';
 import { Board, BOARD_THEMES, BOARD_GROUPS, applyBoardTheme, applyPieceSet, pieceImg, themeOf, texStyle } from './board.js';
 import { CHAR_SETS, WHITE_COLORS, BLACK_COLORS } from './chars.js';
 import { TEXTURE_NAMES } from './textures.js';
-import { canVibrate } from './ui.js';
+import { canVibrate, knightVideo, icon } from './ui.js';
+import { MASTERS, masterById } from './masters.js';
 import { PIECE_SETS } from './pieces.js';
-import { playSetup, playView, reviewView } from './play.js';
-import { openingsHome, openingView, openingLine, middleHome, lessonView, endHome, endgameView, drillView, puzzlesHome, puzzleView } from './train.js';
+import { playSetup, playView, reviewView, medalHtml } from './play.js';
+import { openingsHome, openingView, openingLine, middleHome, lessonView, endHome, endgameView, drillView, puzzlesHome, puzzleView, dailyCard } from './train.js';
 import { THEME_NAMES } from './puzzles.js';
 import { SPEEDS } from './lessonui.js';
 
 load();
 const st = S();
+// One-time move to the Royal Gambit look (you can pick any board again in Settings).
+if (!st.settings.royal) { st.settings.royal = 1; st.settings.boardTheme = 'charcoal-ink'; if (st.settings.printTexture == null) st.settings.printTexture = true; if (st.settings.masterBoard == null) st.settings.masterBoard = true; save(); }
 const engine = new Engine();
 engine.ready.catch(() => toast('The chess engine could not start on this browser.', 5000));
 
 function applySettings() {
   const s = st.settings;
-  applyBoardTheme(s.boardTheme, s.customBoard, s.boardStrength ?? 1);
+  applyBoardTheme(s.boardTheme, s.customBoard, s.boardStrength ?? 1, s.printTexture !== false);
   applyPieceSet(s.pieceSet, { colors: { w: s.pieceColorW, b: s.pieceColorB }, react: s.reactFaces !== false });
   document.documentElement.style.setProperty('--pc-size', { small: '78%', normal: '88%', large: '97%' }[s.pieceSize || 'normal']);
   document.documentElement.dataset.theme = s.appTheme;
@@ -45,15 +48,15 @@ const title = document.getElementById('title');
 const backBtn = document.getElementById('back');
 let leaveFns = [];
 const ctx = {
-  engine,
+  engine, applySettings: () => applySettings(),
   go(route, params = {}) { location.hash = '#' + route + (Object.keys(params).length ? '?' + encodeURIComponent(JSON.stringify(params)) : ''); },
   onLeave(fn) { leaveFns.push(fn); },
 };
 const ROUTES = {
-  home: [homeView, 'Gambit'], play: [playSetup, 'Play'], 'play-game': [playView, 'Game'], review: [reviewView, 'Review'],
+  home: [homeView, 'Royal Gambit'], play: [playSetup, 'Play'], learn: [learnView, 'Study'], 'play-game': [playView, 'Game'], review: [reviewView, 'Review'],
   puzzles: [puzzlesHome, 'Puzzles'], puzzle: [puzzleView, 'Puzzle'], openings: [openingsHome, 'Openings'], opening: [openingView, 'Opening'], 'opening-line': [openingLine, 'Opening'],
   middlegame: [middleHome, 'Middlegame'], lesson: [lessonView, 'Lesson'], endgames: [endHome, 'Endgame'], endgame: [endgameView, 'Endgame'], drill: [drillView, 'Drill'],
-  progress: [progressView, 'My progress'], settings: [settingsView, 'Settings'], install: [installView, 'Add to Home Screen'], credits: [creditsView, 'Credits'],
+  progress: [progressView, 'Chronicles'], settings: [settingsView, 'Settings'], install: [installView, 'Add to Home Screen'], credits: [creditsView, 'Credits'],
 };
 function route() {
   leaveFns.forEach(f => { try { f(); } catch (e) { } }); leaveFns = []; engine.stop();
@@ -62,9 +65,20 @@ function route() {
   const [view, t] = ROUTES[name] || ROUTES.home;
   main.innerHTML = ''; main.scrollTop = 0; window.scrollTo(0, 0);
   title.textContent = t; backBtn.style.visibility = name === 'home' ? 'hidden' : 'visible';
+  drawTabs(name);
   const page = h('div', { class: 'page page-' + name }); main.append(page);
   const ap = page.append.bind(page); page.append = (...k) => ap(...k.flat().filter(x => x != null && x !== false));
   try { view(page, ctx, params); } catch (e) { console.error(e); page.append(h('p', {}, 'Something went wrong: ' + e.message)); }
+}
+// Bottom tab bar (hidden while playing, so the board has room)
+const TABS = [['home', 'Home', 'home'], ['play', 'Play', 'play'], ['puzzles', 'Puzzles', 'puzzle'], ['learn', 'Study', 'learn'], ['progress', 'Profile', 'profile']];
+const TAB_OF = { home: 'home', play: 'play', review: 'progress', puzzles: 'puzzles', openings: 'learn', opening: 'learn', 'opening-line': 'learn', middlegame: 'learn', lesson: 'learn', endgames: 'learn', endgame: 'learn', progress: 'progress', settings: 'progress', install: 'progress', credits: 'progress', learn: 'learn' };
+const FULL = new Set(['play-game', 'puzzle', 'drill']);
+const tabbar = h('nav', { class: 'tabbar', 'aria-label': 'Sections' }); (document.getElementById('app') || document.body).append(tabbar);
+function drawTabs(name) {
+  const full = FULL.has(name); tabbar.classList.toggle('hidden', full); document.body.classList.toggle('has-tabs', !full);
+  tabbar.innerHTML = ''; const cur = TAB_OF[name] || 'home';
+  for (const [r, l, ic] of TABS) tabbar.append(h('button', { class: 'tab' + (cur === r ? ' on' : ''), onclick: () => ctx.go(r), html: icon(ic) + `<span>${l}</span>` }));
 }
 window.addEventListener('hashchange', route);
 backBtn.addEventListener('click', () => { if (history.length > 1) history.back(); else ctx.go('home'); });
@@ -72,48 +86,64 @@ document.getElementById('share').addEventListener('click', share);
 
 async function share() {
   const url = location.href.split('#')[0];
-  const data = { title: 'Gambit — Chess Coach', text: 'A free chess coach app: play the computer with a coach, endless puzzles, openings and endgames.', url };
+  const data = { title: 'Royal Gambit — Chess Coach', text: 'A free chess coach app: play the computer with a coach, endless puzzles, openings and endgames.', url };
   try { if (navigator.share) { await navigator.share(data); return; } } catch (e) { if (e.name === 'AbortError') return; }
-  try { await navigator.clipboard.writeText(url); toast('Link copied — paste it anywhere to share.'); } catch (e) { modal({ title: 'Share Gambit', body: `<p>Copy this link:</p><p class="mono">${url}</p>` }); }
+  try { await navigator.clipboard.writeText(url); toast('Link copied — paste it anywhere to share.'); } catch (e) { modal({ title: 'Share Royal Gambit', body: `<p>Copy this link:</p><p class="mono">${url}</p>` }); }
 }
 
-// ── Home ──
+// The animated knight logo on a dark plate (the video's own background color).
+function knightPlate() { const el = h('div', { class: 'knight-plate' }); const kv = knightVideo(el, 'loop'); ctx.onLeave(() => kv.stop()); return el; }
+
+// ── Home: the title page ──
 function homeView(root) {
-  const games = st.games.slice(-10); const recentBl = games.length ? (games.reduce((a, g) => a + g.blunders, 0) / games.length).toFixed(1) : '–';
-  const tile = (icon, name, sub, r, cls = '') => h('button', { class: 'tile ' + cls, onclick: () => ctx.go(r) }, h('span', { class: 'tile-ic' }, icon), h('b', {}, name), h('span', { class: 'muted small' }, sub));
-  const toGoal = Math.max(0, 1000 - st.rating);
+  const wins = st.games.filter(x => x.result === 'win').length; const toGoal = Math.max(0, 1000 - st.rating);
+  const plaque = (ic, name, sub, r, cls = '', params) => h('button', { class: 'btn plaque ' + cls, onclick: () => ctx.go(r, params || {}) }, h('span', { class: 'pi', html: icon(ic, 'pi') }), h('span', { class: 'pt' }, name, sub ? h('small', {}, sub) : null));
   root.append(
-    h('div', { class: 'hero' },
-      h('div', { class: 'hero-stats' },
-        h('div', {}, h('div', { class: 'muted small' }, 'Rating'), h('div', { class: 'big-num' }, st.rating)),
-        h('div', {}, h('div', { class: 'muted small' }, 'Puzzles'), h('div', { class: 'big-num' }, st.puzzleRating)),
-        h('div', {}, h('div', { class: 'muted small' }, 'Blunders/game'), h('div', { class: 'big-num' }, recentBl))),
-      h('div', { class: 'goal' }, h('div', { class: 'goal-bar' }, h('div', { style: { width: Math.min(100, Math.max(4, (st.rating - 400) / 6)) + '%' } })), h('div', { class: 'muted small' }, toGoal ? `${toGoal} points to your goal of 1000` : '🏆 You reached 1000! Next goal: 1200.'))),
-    st.current ? h('button', { class: 'btn primary big', onclick: () => ctx.go('play-game', { resume: true }) }, '▶ Resume your game') : null,
-    h('div', { class: 'grid' },
-      tile('🤖', 'Play the computer', 'With a live coach', 'play', 'hi'),
-      tile('🧩', 'Puzzles', 'Endless, by theme', 'puzzles', 'hi'),
-      tile('📖', 'Openings', 'White & Black + traps', 'openings'),
-      tile('⚔️', 'Middlegame', 'Tactics & plans', 'middlegame'),
-      tile('🏁', 'Endgame', 'Checkmates & pawns', 'endgames'),
-      tile('📈', 'My progress', 'Ratings & weak spots', 'progress')),
-    h('div', { class: 'card tipcard' }, h('b', {}, '🎯 Today’s plan'), h('ol', {}, h('li', {}, '10 puzzles (try Mixed tactics or My mistakes)'), h('li', {}, 'One game against the computer, then review it'), h('li', {}, 'One opening line or endgame drill'))),
-    h('div', { class: 'row center' }, h('button', { class: 'btn ghost', onclick: () => ctx.go('settings') }, '⚙️ Settings'), h('button', { class: 'btn ghost', onclick: () => ctx.go('install') }, '📲 Add to Home Screen'), h('button', { class: 'btn ghost', onclick: share }, '↗ Share')),
+    h('div', { class: 'frame titlepage' },
+      knightPlate(),
+      h('div', { class: 'rg-title' }, 'Royal Gambit'), h('div', { class: 'rg-rule' }), h('div', { class: 'rg-sub' }, 'The Royal Game of Chess')),
+    h('div', { class: 'plaques' },
+      st.current ? plaque('swords', 'Resume your match', st.current.master ? 'vs. ' + (masterById(st.current.master) || {}).name : 'Game in progress', 'play-game', 'primary', { resume: true }) : null,
+      plaque('crown', 'Play vs. Court Masters', 'Six rivals, six styles — with your coach', 'play', st.current ? '' : 'primary'),
+      plaque('scroll', 'Daily Puzzles', 'Endless themed puzzles at your level', 'puzzles'),
+      plaque('book', 'Study Openings', 'White & Black, plus traps', 'openings'),
+      plaque('swords', 'Middlegame', 'Tactics, plans and pawn structure', 'middlegame'),
+      plaque('tower', 'Endgame', 'Checkmates with few pieces, pawn endings', 'endgames')),
+    h('div', { class: 'statline', html: `Rating <b>${st.rating}</b> · Puzzles <b>${st.puzzleRating}</b> · <b>${wins}</b> win${wins === 1 ? '' : 's'}` }),
+    h('div', { class: 'goal' }, h('div', { class: 'goal-bar' }, h('div', { style: { width: Math.min(100, Math.max(4, (st.rating - 400) / 6)) + '%' } })), h('div', { class: 'muted small center-t' }, toGoal ? `${toGoal} points to your goal of 1000` : '🏆 You reached 1000! Next goal: 1200.')),
+    dailyCard(ctx),
+    h('div', { class: 'card tipcard' }, h('h3', {}, 'Today’s plan'), h('ol', {}, h('li', {}, '10 puzzles (try Mixed tactics or My mistakes)'), h('li', {}, 'One match against a Court Master, then review it'), h('li', {}, 'One opening line or endgame drill'))),
   );
+}
+
+// ── Study ──
+function learnView(root) {
+  const plaque = (ic, name, sub, r) => h('button', { class: 'btn plaque', onclick: () => ctx.go(r) }, h('span', { class: 'pi', html: icon(ic, 'pi') }), h('span', { class: 'pt' }, name, h('small', {}, sub)));
+  root.append(h('h1', {}, 'Study'), h('div', { class: 'plaques' },
+    plaque('book', 'Openings', 'White & Black repertoires, plus traps', 'openings'),
+    plaque('swords', 'Middlegame', 'Tactics, plans and pawn structure', 'middlegame'),
+    plaque('tower', 'Endgame', 'Checkmates with few pieces, pawn endings', 'endgames'),
+    plaque('scroll', 'Puzzles', 'Endless, by theme', 'puzzles')));
 }
 
 // ── Progress ──
 function progressView(root) {
   const g = st.games; const w = g.filter(x => x.result === 'win').length, d = g.filter(x => x.result === 'draw').length, l = g.filter(x => x.result === 'loss').length;
-  root.append(h('h1', {}, 'My progress'),
+  root.append(h('h1', {}, 'Chronicles'),
+    h('div', { class: 'plaques' }, h('div', { class: 'row center' },
+      h('button', { class: 'btn', onclick: () => ctx.go('settings'), html: icon('gear', 'ti') + ' Settings' }),
+      h('button', { class: 'btn', onclick: () => ctx.go('install'), html: icon('phone', 'ti') + ' Add to Home Screen' }),
+      h('button', { class: 'btn', onclick: share, html: icon('share', 'ti') + ' Share' }))),
     h('div', { class: 'card' }, h('h3', {}, `Game rating: ${st.rating}`), lineChart([{ r: 600 }, ...st.ratingHistory].slice(-60), { goal: 1000 }), h('p', { class: 'muted small' }, `${g.length} games · ${w} wins · ${d} draws · ${l} losses`)),
     h('div', { class: 'card' }, h('h3', {}, `Puzzle rating: ${st.puzzleRating}`), lineChart([{ r: 800 }, ...st.puzzleHistory].slice(-100), { color: 'var(--info)' })));
   if (g.length) {
     const last = g.slice(-15);
     root.append(h('div', { class: 'card' }, h('h3', {}, 'Blunders per game (last 15)'), lineChart(last.map(x => ({ r: x.blunders })), { color: 'var(--bad)' }), h('p', { class: 'muted small' }, 'The single best number to push down. Under 1 blunder per game is 1000-level chess.')));
     const list = h('div', { class: 'list' });
-    g.slice().reverse().slice(0, 12).forEach((x, i) => list.append(h('button', { class: 'item', onclick: () => ctx.go('review', { index: g.length - 1 - i }) }, h('span', { class: 'item-ic' }, x.result === 'win' ? '🏆' : x.result === 'draw' ? '🤝' : '•'), h('div', {}, h('b', {}, `${x.result === 'win' ? 'Won' : x.result === 'draw' ? 'Drew' : 'Lost'} vs ≈${x.level}`), h('div', { class: 'muted small' }, `${new Date(x.t).toLocaleDateString()} · accuracy ${x.accuracy}% · ${x.blunders} blunders`)))));
-    root.append(h('h2', { class: 'sec' }, 'Recent games'), list);
+    g.slice().reverse().slice(0, 12).forEach((x, i) => { const m = x.master && masterById(x.master); list.append(h('button', { class: 'item match', onclick: () => ctx.go('review', { index: g.length - 1 - i }) }, h('span', { html: medalHtml(m, 46) }),
+      h('div', {}, h('b', {}, m ? m.name : `Practice bot`), h('div', { class: 'small' }, `${x.result === 'win' ? 'VICTORY' : x.result === 'draw' ? 'DRAW' : 'DEFEAT'} · ${Math.ceil(x.moves / 2)} moves · plays ≈${x.level}`), h('div', { class: 'muted small' }, `Accuracy ${x.accuracy}% · ${x.blunders} blunder${x.blunders === 1 ? '' : 's'}`)),
+      h('span', { class: 'm-when' }, whenStr(x.t)))); });
+    root.append(h('h2', { class: 'sec' }, 'Recent matches'), list);
   }
   const themes = Object.entries(st.puzzleStats).filter(([k, s]) => THEME_NAMES[k] && s.tried >= 3 && !['opening', 'middlegame', 'endgame', 'short', 'long', 'crushing', 'advantage', 'mate'].includes(k)).map(([k, s]) => ({ k, pct: s.solved / s.tried, n: s.tried })).sort((a, b) => a.pct - b.pct);
   if (themes.length) {
@@ -123,6 +153,7 @@ function progressView(root) {
     root.append(list);
   }
 }
+function whenStr(t) { const d = new Date(t), n = new Date(); const day = 864e5; const diff = Math.floor((new Date(n.toDateString()) - new Date(d.toDateString())) / day); return diff === 0 ? 'Today ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : diff === 1 ? 'Yesterday' : d.toLocaleDateString([], { month: 'short', day: 'numeric' }); }
 const catFor = k => ({ discoveredCheck: 'discoveredAttack', mateIn4: 'mateIn3' })[k] || k;
 
 // ── Settings ──
@@ -138,14 +169,15 @@ function settingsView(root) {
   const refresh = () => { applySettings(); preview(); drawBoards(); drawPieces(); };
 
   // board swatch
-  const swatch = (t, on, click) => { const x = texStyle(t, s.boardStrength ?? 1); return h('button', { class: 'swatch' + (on ? ' on' : ''), onclick: click, title: t.name },
-    h('div', { class: 'sw-board', style: { background: `conic-gradient(${t.dark} 0 25%, ${t.light} 0 50%, ${t.dark} 0 75%, ${t.light} 0)`, backgroundSize: '50% 50%' } }, h('div', { class: 'tx', style: { backgroundImage: x.bg, backgroundSize: x.size === '100% 100%' ? '100% 100%' : 'auto', opacity: x.op } })),
+  const swatch = (t, on, click) => { const x = texStyle(t, s.boardStrength ?? 1); const hatch = t.print && s.printTexture !== false ? 'repeating-linear-gradient(-45deg, rgba(26,26,26,.2) 0 1.5px, transparent 1.5px 4px), ' : '';
+    return h('button', { class: 'swatch' + (on ? ' on' : ''), onclick: click, title: t.name },
+    h('div', { class: 'sw-board', style: { background: `${hatch}conic-gradient(${t.dark} 0 25%, ${t.light} 0 50%, ${t.dark} 0 75%, ${t.light} 0)`, backgroundSize: hatch ? 'auto, 50% 50%' : '50% 50%' } }, h('div', { class: 'tx', style: { backgroundImage: x.bg, backgroundSize: x.size === '100% 100%' ? '100% 100%' : 'auto', opacity: x.op } })),
     h('span', {}, t.name), t.note ? h('small', { class: 'muted' }, t.note) : null); };
   const boardsEl = h('div', { class: 'board-groups' });
   const drawBoards = () => {
     boardsEl.innerHTML = '';
     for (const g of BOARD_GROUPS) {
-      const grid = h('div', { class: 'swatches' });
+      const grid = h('div', { class: g === 'Royal Gambit' ? 'swatches cw-grid' : 'swatches' });
       for (const [id, t] of Object.entries(BOARD_THEMES).filter(([, t]) => t.group === g)) grid.append(swatch(t, s.boardTheme === id, () => { set('boardTheme', id); refresh(); }));
       boardsEl.append(h('h4', {}, g), grid);
     }
@@ -183,7 +215,10 @@ function settingsView(root) {
     tog('reactFaces', 'Faces react during games', 'Worried when attacked or in check, cheering after a capture.', refresh));
 
   root.append(h('h1', {}, 'Settings'), prevEl,
-    h('div', { class: 'card' }, h('h3', {}, 'Board'), boardsEl, h('div', { class: 'muted small', style: { marginTop: '12px' } }, 'Texture strength'), strength),
+    h('div', { class: 'card' }, h('h3', {}, 'Board'), boardsEl,
+      tog('printTexture', 'Engraved print texture', 'Cross-hatched dark squares on the Royal Gambit colorways, and a thin outline on pieces.', refresh),
+      tog('masterBoard', 'Court Masters bring their own board', 'Each opponent plays on their favorite colorway.'),
+      h('div', { class: 'muted small', style: { marginTop: '12px' } }, 'Texture strength'), strength),
     builder,
     h('div', { class: 'card' }, h('h3', {}, 'Pieces'), h('p', { class: 'muted small' }, '😀 sets have personality, and you can choose their colors.'), ps, pieceOpts,
       h('div', { class: 'muted small', style: { marginTop: '10px' } }, 'Piece size'), seg('pieceSize', [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']], 'normal')),
@@ -191,7 +226,7 @@ function settingsView(root) {
       tog('vibrate', 'Vibration', canVibrate() ? 'A short buzz on captures, checks and blunder warnings.' : 'A short buzz on captures, checks and blunder warnings. (Android only — iPhones don’t let web apps vibrate.)')),
     h('div', { class: 'card' }, h('h3', {}, 'Computer move speed'), h('p', { class: 'muted small' }, 'How long the computer waits after your move. Also used in puzzles, openings and drills.'),
       seg('speed', Object.entries(SPEEDS).map(([k, v]) => [k, v.label, (v.ms / 1000) + ' sec']), 'relaxed')),
-    h('div', { class: 'card' }, h('h3', {}, 'App'), seg('appTheme', [['dark', '🌙 Dark'], ['light', '☀️ Light']], 'dark'),
+    h('div', { class: 'card' }, h('h3', {}, 'App'), seg('appTheme', [['dark', 'Ink', 'Dark'], ['light', 'Parchment', 'Light']], 'dark'),
       tog('bigText', 'Larger text', 'Bigger words and buttons everywhere.'), tog('splash', 'Knight on the opening screen', 'The crowned knight breathes smoke when the app opens.'), tog('upright', 'Keep upright when sideways', 'The app stays vertical when you turn your phone on its side.'), tog('coords', 'Board coordinates', 'Letters and numbers on the board edges.'), tog('animate', 'Animate moves')),
     h('div', { class: 'card' }, h('h3', {}, 'Coach'), tog('safetyNet', 'Safety Net', 'Stop me before a blunder.'), tog('openingCoach', 'Opening coach', 'Show “How to beat it” when an opening is recognized.'), tog('pointChances', 'Point out chances'), tog('showHanging', 'Show hanging pieces'), tog('evalBar', 'Evaluation bar')),
     h('div', { class: 'card' }, h('h3', {}, 'Your rating'), h('p', { class: 'muted small' }, 'If you know your rating on chess.com or Lichess, set it here so the app starts at the right level.'),
@@ -204,11 +239,11 @@ function settingsView(root) {
 // ── Install page ──
 function installView(root) {
   const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent); const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-  root.append(h('h1', {}, '📲 Add Gambit to your Home Screen'),
-    standalone ? h('div', { class: 'card good' }, '✅ You’re already using Gambit from your Home Screen.') : h('p', { class: 'muted' }, 'Gambit works like a regular app once it’s on your Home Screen: full screen, one tap to open, and it works offline (puzzles need internet unless you save them).'),
-    h('div', { class: 'card' + (isIOS ? ' accent' : '') }, h('h3', {}, ' Safari (iPhone & iPad)'), h('ol', {}, h('li', { html: 'Open Gambit in <b>Safari</b>.' }), h('li', { html: 'Tap the <b>Share</b> button (the square with an arrow pointing up). On iPhone it’s at the bottom; on iPad, top right.' }), h('li', { html: 'Scroll down and tap <b>Add to Home Screen</b>.' }), h('li', { html: 'Tap <b>Add</b> in the top-right corner.' }))),
-    h('div', { class: 'card' }, h('h3', {}, '🌐 Chrome on iPhone & iPad'), h('ol', {}, h('li', { html: 'Open Gambit in <b>Chrome</b>.' }), h('li', { html: 'Tap the <b>Share</b> button in the address bar (top right).' }), h('li', { html: 'Tap <b>Add to Home Screen</b> (scroll down if you don’t see it).' }), h('li', { html: 'Tap <b>Add</b>.' }))),
-    h('div', { class: 'card' + (!isIOS ? ' accent' : '') }, h('h3', {}, '🤖 Chrome on Android'), h('ol', {}, h('li', { html: 'Open Gambit in <b>Chrome</b>.' }), h('li', { html: 'Tap the <b>⋮ menu</b> (three dots, top right).' }), h('li', { html: 'Tap <b>Add to Home screen</b> or <b>Install app</b>.' }), h('li', { html: 'Tap <b>Install</b> or <b>Add</b>.' }))),
+  root.append(h('div', { class: 'install-icon' }, h('img', { src: 'icon-192.png', alt: 'Royal Gambit app icon' })), h('h1', {}, 'Add Royal Gambit to your Home Screen'),
+    standalone ? h('div', { class: 'card good' }, '✅ You’re already using Royal Gambit from your Home Screen.') : h('p', { class: 'muted' }, 'Royal Gambit works like a regular app once it’s on your Home Screen: full screen, one tap to open, and it works offline (puzzles need internet unless you save them).'),
+    h('div', { class: 'card' + (isIOS ? ' accent' : '') }, h('h3', {}, ' Safari (iPhone & iPad)'), h('ol', {}, h('li', { html: 'Open Royal Gambit in <b>Safari</b>.' }), h('li', { html: 'Tap the <b>Share</b> button (the square with an arrow pointing up). On iPhone it’s at the bottom; on iPad, top right.' }), h('li', { html: 'Scroll down and tap <b>Add to Home Screen</b>.' }), h('li', { html: 'Tap <b>Add</b> in the top-right corner.' }))),
+    h('div', { class: 'card' }, h('h3', {}, '🌐 Chrome on iPhone & iPad'), h('ol', {}, h('li', { html: 'Open Royal Gambit in <b>Chrome</b>.' }), h('li', { html: 'Tap the <b>Share</b> button in the address bar (top right).' }), h('li', { html: 'Tap <b>Add to Home Screen</b> (scroll down if you don’t see it).' }), h('li', { html: 'Tap <b>Add</b>.' }))),
+    h('div', { class: 'card' + (!isIOS ? ' accent' : '') }, h('h3', {}, '🤖 Chrome on Android'), h('ol', {}, h('li', { html: 'Open Royal Gambit in <b>Chrome</b>.' }), h('li', { html: 'Tap the <b>⋮ menu</b> (three dots, top right).' }), h('li', { html: 'Tap <b>Add to Home screen</b> or <b>Install app</b>.' }), h('li', { html: 'Tap <b>Install</b> or <b>Add</b>.' }))),
     deferredPrompt ? h('button', { class: 'btn primary big', onclick: async () => { deferredPrompt.prompt(); deferredPrompt = null; } }, 'Install now') : null);
 }
 let deferredPrompt = null;
@@ -223,39 +258,23 @@ function creditsView(root) {
       h('p', { html: '<b>Piece sets</b> (from the Lichess project):' }),
       h('ul', {}, Object.values(PIECE_SETS).map(p => h('li', {}, `${p.name} — ${p.credit}`))),
       h('p', { html: '<b>Buddies, Critters and Bots</b> piece sets and the board textures were drawn for Gambit.' }),
-      h('p', { html: '<b>App icon and the Old King knight</b> (with smoke) were supplied by the app’s owner.' }),
-      h('p', { class: 'muted small', html: 'Gambit is free software released under the GPLv3 (see COPYING.txt). Lessons and coaching text © you, the owner of this app.' })));
+      h('p', { html: '<b>Royal Gambit design</b> (colorways and Court Masters) and the animated knight were supplied by the app’s owner. Fonts: Cinzel and Crimson Text, SIL Open Font License 1.1 (see FONTS-OFL.txt).' }),
+      h('p', { html: '<b>App icon and the Old King breathing animation</b> were supplied by the app’s owner.' }),
+      h('p', { class: 'muted small', html: 'Royal Gambit is free software released under the GPLv3 (see COPYING.txt). Lessons and coaching text © you, the owner of this app.' })));
 }
-
-// “GAMBIT” stitched in the same fuzzy cream thread as the knight: vertical thread streaks and frayed edges.
-const THREAD_TITLE = `<svg viewBox="0 0 640 130" role="img" aria-label="Gambit" xmlns="http://www.w3.org/2000/svg">
- <defs><filter id="thread" x="-5%" y="-20%" width="110%" height="140%">
-  <feMorphology in="SourceGraphic" operator="dilate" radius="2.2" result="bold"/>
-  <feTurbulence type="fractalNoise" baseFrequency="0.9 0.9" numOctaves="2" seed="7" result="fray"/>
-  <feDisplacementMap in="bold" in2="fray" scale="6" xChannelSelector="R" yChannelSelector="G" result="frayed"/>
-  <feTurbulence type="fractalNoise" baseFrequency="1.6 0.045" numOctaves="2" seed="3" result="streak"/>
-  <feColorMatrix in="streak" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 3.2 -0.55" result="streakA"/>
-  <feComposite in="frayed" in2="streakA" operator="in" result="thread"/>
-  <feTurbulence type="fractalNoise" baseFrequency="2.4 0.12" numOctaves="1" seed="11" result="hair"/>
-  <feColorMatrix in="hair" type="matrix" values="0 0 0 0 0.94  0 0 0 0 0.92  0 0 0 0 0.86  0 0 0 3 -1.9" result="hairA"/>
-  <feComposite in="hairA" in2="frayed" operator="in" result="fuzz"/>
-  <feMerge><feMergeNode in="thread"/><feMergeNode in="fuzz"/></feMerge>
- </filter></defs>
- <text x="320" y="100" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-weight="700" font-size="108" letter-spacing="12" fill="#efe9dc" filter="url(#thread)">GAMBIT</text>
-</svg>`;
 
 // Opening screen: the Old King knight breathes once on black when the app opens. Tap to skip.
 function splash() {
-  if (st.settings.splash === false || !window.KnightSmoke) return;
+  if (st.settings.splash === false) return;
   try { if (sessionStorage.getItem('gambit.splash')) return; sessionStorage.setItem('gambit.splash', '1'); } catch (e) { }
   const stage = h('div', { class: 'splash-knight' });
-  const el = h('div', { class: 'splash', role: 'button', 'aria-label': 'Gambit. Tap to continue' }, stage, h('div', { class: 'splash-title', html: THREAD_TITLE }), h('div', { class: 'splash-sub' }, 'Tap to continue'));
+  const el = h('div', { class: 'splash', role: 'button', 'aria-label': 'Royal Gambit. Tap to continue' }, stage, h('div', { class: 'splash-name' }, 'Royal Gambit'), h('div', { class: 'rg-rule' }), h('div', { class: 'splash-sub' }, 'The Royal Game of Chess'));
   (document.getElementById('app') || document.body).append(el);
-  let k = null; try { k = window.KnightSmoke.mount(stage, { loop: false, delay: 300 }); } catch (e) { }
+  let k = null; try { k = knightVideo(stage, 'splash'); } catch (e) { }
   let gone = false; const close = () => { if (gone) return; gone = true; el.classList.add('out'); setTimeout(() => { if (k) k.stop(); el.remove(); }, 450); };
   el.addEventListener('click', close);
   const still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  setTimeout(close, still ? 1800 : 4200);
+  setTimeout(close, still ? 1200 : 2000);
 }
 splash();
 

@@ -16,7 +16,7 @@ export const COLORWAYS = {
 // Books are lines of SAN moves. The master follows a line while you stay in it.
 export const MASTERS = [
   {
-    id: 'lady-eleanor', name: 'Lady Eleanor', title: 'The Velvet Tactician', elo: 1940, board: 'rose-vellum', crest: 'Q',
+    id: 'lady-eleanor', poss: 'her', name: 'Lady Eleanor', title: 'The Velvet Tactician', elo: 1940, board: 'rose-vellum', crest: 'Q',
     playStyle: 'Aggressive gambits & tactical sacrifices',
     bio: 'Renowned across the royal court for bold central pawn storms and fearless piece sacrifices that punish passive defenders.',
     expect: ['Gambits a pawn on move 2 or 3 to open lines', 'Checks and captures whenever they are close to the best move', 'Throws pawns and pieces at your king — sometimes unsoundly'],
@@ -40,7 +40,7 @@ export const MASTERS = [
     },
   },
   {
-    id: 'sir-arthur', name: 'Sir Arthur', title: 'Iron Bastion of the Realm', elo: 2105, board: 'emerald-felt', crest: 'R',
+    id: 'sir-arthur', poss: 'his', name: 'Sir Arthur', title: 'Iron Bastion of the Realm', elo: 2105, board: 'emerald-felt', crest: 'R',
     playStyle: 'Solid positional play & endgame grinding',
     bio: 'An unyielding master of pawn structure and prophylaxis who slowly squeezes space until the endgame becomes inevitable.',
     expect: ['Closed, solid openings: Queen’s Gambit, Caro-Kann', 'Happily trades pieces, especially queens', 'Keeps a tidy pawn shield and rarely sacrifices'],
@@ -64,7 +64,7 @@ export const MASTERS = [
     },
   },
   {
-    id: 'baron-blackwood', name: 'Baron Blackwood', title: 'Lord of the Shadows', elo: 1850, board: 'charcoal-ink', crest: 'N',
+    id: 'baron-blackwood', poss: 'his', name: 'Baron Blackwood', title: 'Lord of the Shadows', elo: 1850, board: 'charcoal-ink', crest: 'N',
     playStyle: 'Hypermodern flank play & counterattacking traps',
     bio: 'Surrenders the center early only to unleash fianchettoed bishops and venomous counterstrikes from the flanks.',
     expect: ['Fianchettoed bishops (g6 + Bg7, b6 + Bb7)', 'Lets you take the center, then attacks it with c5, e5 or f5', 'Long-diagonal tricks and counterattacks when you overreach'],
@@ -87,7 +87,7 @@ export const MASTERS = [
     },
   },
   {
-    id: 'grandmaster-vane', name: 'Grandmaster Vane', title: 'The Clockwork Oracle', elo: 2140, board: 'royal-cobalt', crest: 'K',
+    id: 'grandmaster-vane', poss: 'his', name: 'Grandmaster Vane', title: 'The Clockwork Oracle', elo: 2140, board: 'royal-cobalt', crest: 'K',
     playStyle: 'Universal classical precision',
     bio: 'Calculates deep variations with cold, surgical accuracy, adapting seamlessly between quiet maneuvering and sharp tactics.',
     expect: ['The most accurate player at any strength setting', 'Main-line openings: Ruy Lopez, Catalan, French Winawer', 'Few random slips — he wins by punishing yours'],
@@ -111,7 +111,7 @@ export const MASTERS = [
     },
   },
   {
-    id: 'duchess-isolde', name: 'Duchess Isolde', title: 'Mistress of the Unorthodox', elo: 1720, board: 'cinnabar-wash', crest: 'P',
+    id: 'duchess-isolde', poss: 'her', name: 'Duchess Isolde', title: 'Mistress of the Unorthodox', elo: 1720, board: 'cinnabar-wash', crest: 'P',
     playStyle: 'Trickster & offbeat gambits',
     bio: 'Delights in chaotic, unexplored positions and early queen sorties designed to take book players out of their comfort zone.',
     expect: ['Offbeat openings: Englund, Stafford, Bird, an early queen', 'Traps that look like free material — check for forks first', 'Moves that attack two things at once'],
@@ -134,7 +134,7 @@ export const MASTERS = [
     },
   },
   {
-    id: 'archbishop-aldric', name: 'Archbishop Aldric', title: 'Keeper of the Twin Bishops', elo: 1995, board: 'imperial-ochre', crest: 'B',
+    id: 'archbishop-aldric', poss: 'his', name: 'Archbishop Aldric', title: 'Keeper of the Twin Bishops', elo: 1995, board: 'imperial-ochre', crest: 'B',
     playStyle: 'Open diagonals & bishop-pair mastery',
     bio: 'Pries open files and diagonals with surgical pawn breaks so his bishops rake across the entire board unopposed.',
     expect: ['Open games: Scotch, Four Knights, Queen’s Gambit Accepted', 'Pawn breaks that open diagonals', 'Keeps both bishops — rarely trades a bishop for a knight'],
@@ -172,9 +172,12 @@ export function levelFor(elo) {
   return { ...L[L.length - 1], elo };
 }
 // Strength choices offered for a master: your level, a few steps up, and full strength.
-export function strengthChoices(m, rating) {
-  const you = Math.max(400, Math.round((rating + 100) / 50) * 50);
-  const set = new Set([you, 800, 1000, 1200, 1500].filter(e => e >= you - 1 && e < m.elo)); set.add(m.elo);
+// start = the "Auto" strength: begins about 100 above your rating and moves with your results vs this rival.
+export function autoElo(m, st) { const v = (st.masterElo || {})[m.id]; return Math.min(m.elo, Math.max(400, v != null ? v : Math.round((st.rating + 100) / 25) * 25)); }
+export function bumpAuto(m, st, result) { st.masterElo = st.masterElo || {}; const cur = autoElo(m, st); st.masterElo[m.id] = Math.min(m.elo, Math.max(400, cur + (result === 'win' ? 75 : result === 'loss' ? -50 : 15))); return st.masterElo[m.id]; }
+export function strengthChoices(m, start) {
+  const you = Math.max(400, start);
+  const set = new Set([you, 800, 1000, 1200, 1500].filter(e => e >= you + 50 && e < m.elo)); set.add(you); set.add(m.elo);
   return [...set].sort((a, b) => a - b).slice(0, 6);
 }
 

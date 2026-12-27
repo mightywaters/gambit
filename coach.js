@@ -137,12 +137,16 @@ export function explainGood(fen, uci, pv) {
     else if (ply <= 10 && m.piece === 'p' && ['d4', 'e4', 'd5', 'e5', 'c4', 'c5'].includes(m.to)) why = 'it fights for the center';
     else if (m.piece === 'r' && !hasPawnOnFile(after(fen, uci), m.to[0])) why = 'it puts your rook on an open file';
   }
-  let s = `${m.san}${why ? ': ' + why : ''}.`;
+  if (!why && _reasons) { const rs = _reasons(fen, uci); if (rs.length) why = rs.slice(0, 2).map(r => r.text).join(', and it '); }
+  let s = `${m.san}${why ? ': it ' + why.replace(/^it /, '') : ''}.`;
   if (gain >= 1) s += ` It wins about ${gain} point${gain > 1 ? 's' : ''} of material.`;
   return s;
 }
 function after(fen, uci) { const c = new Chess(fen); uciToMove(c, uci); return c; }
 function hasPawnOnFile(c, file) { for (let r = 1; r <= 8; r++) { const p = c.get(file + r); if (p && p.type === 'p') return true; } return false; }
+
+// Filled in by positional.js (avoids a circular import)
+let _reasons = null; export function setReasonFn(f) { _reasons = f; }
 
 // Null-move: what would the opponent do if it were their turn?
 export function nullMoveFen(fen) {

@@ -7,6 +7,7 @@ import { CHAR_SETS, WHITE_COLORS, BLACK_COLORS } from './chars.js';
 import { TEXTURE_NAMES } from './textures.js';
 import { canVibrate, knightVideo, icon } from './ui.js';
 import { MASTERS, masterById } from './masters.js';
+import { trainerView, spotView, dueCards } from './trainer.js';
 import { PIECE_SETS } from './pieces.js';
 import { playSetup, playView, reviewView, medalHtml } from './play.js';
 import { openingsHome, openingView, openingLine, middleHome, lessonView, endHome, endgameView, drillView, puzzlesHome, puzzleView, dailyCard } from './train.js';
@@ -15,6 +16,7 @@ import { SPEEDS } from './lessonui.js';
 
 load();
 const st = S();
+window.__gambitSettings = () => st.settings;
 // One-time move to the Royal Gambit look (you can pick any board again in Settings).
 if (!st.settings.royal) { st.settings.royal = 1; st.settings.boardTheme = 'charcoal-ink'; if (st.settings.printTexture == null) st.settings.printTexture = true; if (st.settings.masterBoard == null) st.settings.masterBoard = true; save(); }
 const engine = new Engine();
@@ -51,16 +53,17 @@ const backBtn = document.getElementById('back');
 let leaveFns = [];
 const ctx = {
   engine, applySettings: () => applySettings(),
-  go(route, params = {}) { location.hash = '#' + route + (Object.keys(params).length ? '?' + encodeURIComponent(JSON.stringify(params)) : ''); },
+  go(route, params = {}) { const nh = '#' + route + (Object.keys(params).length ? '?' + encodeURIComponent(JSON.stringify(params)) : ''); if (location.hash === nh) route_(); else location.hash = nh; },
   onLeave(fn) { leaveFns.push(fn); },
 };
 const ROUTES = {
-  home: [homeView, 'Royal Gambit'], play: [playSetup, 'Play'], learn: [learnView, 'Study'], 'play-game': [playView, 'Game'], review: [reviewView, 'Review'],
+  home: [homeView, 'Royal Gambit'], play: [playSetup, 'Play'], learn: [learnView, 'Study'], trainer: [trainerView, 'Opening Trainer'], spot: [spotView, 'Spot the Opening'], 'play-game': [playView, 'Game'], review: [reviewView, 'Review'],
   puzzles: [puzzlesHome, 'Puzzles'], puzzle: [puzzleView, 'Puzzle'], openings: [openingsHome, 'Openings'], opening: [openingView, 'Opening'], 'opening-line': [openingLine, 'Opening'],
   middlegame: [middleHome, 'Middlegame'], lesson: [lessonView, 'Lesson'], endgames: [endHome, 'Endgame'], endgame: [endgameView, 'Endgame'], drill: [drillView, 'Drill'],
   progress: [progressView, 'Chronicles'], settings: [settingsView, 'Settings'], install: [installView, 'Add to Home Screen'], credits: [creditsView, 'Credits'],
 };
 function route() {
+  document.querySelectorAll('.modal-back').forEach(x => x.remove()); // never carry a sheet over to another screen
   leaveFns.forEach(f => { try { f(); } catch (e) { } }); leaveFns = []; engine.stop();
   const raw = location.hash.slice(1) || 'home'; const [name, q] = raw.split('?');
   let params = {}; try { params = q ? JSON.parse(decodeURIComponent(q)) : {}; } catch (e) { }
@@ -74,7 +77,7 @@ function route() {
 }
 // Bottom tab bar (hidden while playing, so the board has room)
 const TABS = [['home', 'Home', 'home'], ['play', 'Play', 'play'], ['puzzles', 'Puzzles', 'puzzle'], ['learn', 'Study', 'learn'], ['progress', 'Profile', 'profile']];
-const TAB_OF = { home: 'home', play: 'play', review: 'progress', puzzles: 'puzzles', openings: 'learn', opening: 'learn', 'opening-line': 'learn', middlegame: 'learn', lesson: 'learn', endgames: 'learn', endgame: 'learn', progress: 'progress', settings: 'progress', install: 'progress', credits: 'progress', learn: 'learn' };
+const TAB_OF = { home: 'home', play: 'play', review: 'progress', puzzles: 'puzzles', openings: 'learn', opening: 'learn', trainer: 'learn', spot: 'learn', 'opening-line': 'learn', middlegame: 'learn', lesson: 'learn', endgames: 'learn', endgame: 'learn', progress: 'progress', settings: 'progress', install: 'progress', credits: 'progress', learn: 'learn' };
 const FULL = new Set(['play-game', 'puzzle', 'drill']);
 const tabbar = h('nav', { class: 'tabbar', 'aria-label': 'Sections' }); (document.getElementById('app') || document.body).append(tabbar);
 function drawTabs(name) {
@@ -83,6 +86,7 @@ function drawTabs(name) {
   for (const [r, l, ic] of TABS) tabbar.append(h('button', { class: 'tab' + (cur === r ? ' on' : ''), onclick: () => ctx.go(r), html: icon(ic) + `<span>${l}</span>` }));
 }
 window.addEventListener('hashchange', route);
+function route_() { route(); }
 backBtn.addEventListener('click', () => { if (history.length > 1) history.back(); else ctx.go('home'); });
 document.getElementById('share').addEventListener('click', share);
 
@@ -108,7 +112,7 @@ function homeView(root) {
       st.current ? plaque('swords', 'Resume your match', st.current.master ? 'vs. ' + (masterById(st.current.master) || {}).name : 'Game in progress', 'play-game', 'primary', { resume: true }) : null,
       plaque('crown', 'Play vs. Court Masters', 'Six rivals, six styles — with your coach', 'play', st.current ? '' : 'primary'),
       plaque('scroll', 'Daily Puzzles', 'Endless themed puzzles at your level', 'puzzles'),
-      plaque('book', 'Study Openings', 'White & Black, plus traps', 'openings'),
+      plaque('book', 'Opening Trainer', (n => n ? `${n} line${n > 1 ? 's' : ''} due today · your repertoire` : 'Your repertoire, Spot the opening')(dueCards().length), 'trainer'),
       plaque('swords', 'Middlegame', 'Tactics, plans and pawn structure', 'middlegame'),
       plaque('tower', 'Endgame', 'Checkmates with few pieces, pawn endings', 'endgames')),
     h('div', { class: 'statline', html: `Rating <b>${st.rating}</b> · Puzzles <b>${st.puzzleRating}</b> · <b>${wins}</b> win${wins === 1 ? '' : 's'}` }),
@@ -122,7 +126,9 @@ function homeView(root) {
 function learnView(root) {
   const plaque = (ic, name, sub, r) => h('button', { class: 'btn plaque', onclick: () => ctx.go(r) }, h('span', { class: 'pi', html: icon(ic, 'pi') }), h('span', { class: 'pt' }, name, h('small', {}, sub)));
   root.append(h('h1', {}, 'Study'), h('div', { class: 'plaques' },
-    plaque('book', 'Openings', 'White & Black repertoires, plus traps', 'openings'),
+    plaque('book', 'Opening Trainer', 'Your repertoire, daily review, Spot the opening', 'trainer'),
+    plaque('scroll', 'Opening lessons', 'Every line explained, White & Black, plus traps', 'openings'),
+    plaque('crown', 'Opening sparring', 'The computer plays an opening you choose', 'play'),
     plaque('swords', 'Middlegame', 'Tactics, plans and pawn structure', 'middlegame'),
     plaque('tower', 'Endgame', 'Checkmates with few pieces, pawn endings', 'endgames'),
     plaque('scroll', 'Puzzles', 'Endless, by theme', 'puzzles')));
@@ -229,6 +235,7 @@ function settingsView(root) {
     h('div', { class: 'card' }, h('h3', {}, 'Computer move speed'), h('p', { class: 'muted small' }, 'How long the computer waits after your move. Also used in puzzles, openings and drills.'),
       seg('speed', Object.entries(SPEEDS).map(([k, v]) => [k, v.label, (v.ms / 1000) + ' sec']), 'relaxed')),
     h('div', { class: 'card' }, h('h3', {}, 'App'), seg('appTheme', [['dark', 'Ink', 'Dark'], ['light', 'Parchment', 'Light']], 'dark'),
+      h('div', { class: 'lbl' }, 'Board coordinates (a–h and 1–8)'), seg('coordsMode', [['edge', 'Around the board'], ['in', 'On the squares'], ['off', 'Off']], 'edge'),
       tog('bigText', 'Larger text', 'Bigger words and buttons everywhere.'), tog('splash', 'Knight on the opening screen', 'The crowned knight breathes smoke when the app opens.'), tog('upright', 'Keep upright when sideways', 'The app stays vertical when you turn your phone on its side.'), tog('coords', 'Board coordinates', 'Letters and numbers on the board edges.'), tog('animate', 'Animate moves')),
     h('div', { class: 'card' }, h('h3', {}, 'Coach'), tog('safetyNet', 'Safety Net', 'Stop me before a blunder.'), tog('openingCoach', 'Opening coach', 'Show “How to beat it” when an opening is recognized.'), tog('pointChances', 'Point out chances'), tog('showHanging', 'Show hanging pieces'), tog('evalBar', 'Evaluation bar')),
     h('div', { class: 'card' }, h('h3', {}, 'Your rating'), h('p', { class: 'muted small' }, 'If you know your rating on chess.com or Lichess, set it here so the app starts at the right level.'),

@@ -207,3 +207,19 @@ export class Board {
     if (this.opts.onMove) this.opts.onMove(from, to, promo);
   }
 }
+
+// A framed board that fills the width, with a–h and 1–8 printed around the edge
+// (Settings › Coordinates: around the board / on the squares / off).
+export function coordMode() { const s = (window.__gambitSettings && window.__gambitSettings()) || {}; return s.coordsMode || (s.coords === false ? 'off' : 'edge'); }
+export function boardFrame() {
+  const mode = coordMode();
+  const el = document.createElement('div'); el.className = 'bframe' + (mode === 'edge' ? ' edge' : '');
+  const inner = document.createElement('div'); const ax = document.createElement('div'), ay = document.createElement('div');
+  ax.className = 'axis-x'; ay.className = 'axis-y';
+  el.append(inner); if (mode === 'edge') el.append(ax, ay);
+  const draw = o => { const f = o === 'b' ? 'hgfedcba' : 'abcdefgh', r = o === 'b' ? '12345678' : '87654321'; ax.innerHTML = [...f].map(x => `<span>${x}</span>`).join(''); ay.innerHTML = [...r].map(x => `<span>${x}</span>`).join(''); };
+  return {
+    el, inner, inSquares: mode === 'in',
+    attach(board) { draw(board.opts.orientation); const so = board.setOrientation.bind(board); board.setOrientation = o => { so(o); draw(o); }; return board; },
+  };
+}

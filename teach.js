@@ -1,6 +1,7 @@
 // Teaching hints: why a move matters, the strategy behind it, and how to spot it next time.
 import { Chess } from './chess.js';
 import { describeTactic, uciToMove, material, hangingPieces, attacksFrom, NAME, VAL } from './coach.js';
+import { moveReasons, REASON_LESSON } from './positional.js';
 
 const pts = n => `${n} point${n === 1 ? '' : 's'}`;
 const worth = n => n >= 9 ? 'about a queen' : n >= 5 ? 'about a rook' : n >= 3 ? 'about a piece' : `${pts(n)}`;
@@ -80,10 +81,21 @@ const LESSONS = {
 };
 const cap = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
 
+// Moves with no tactic get a concrete "what it achieves" from the position itself.
+const QUIET = new Set(['quiet', 'develop', 'center', 'openFile', 'activate', 'castle']);
 export function teach(fen, uci, pv, threat) {
   const a = analyzeMove(fen, uci, pv, threat); if (!a) return null;
-  const L = (LESSONS[a.motif] || LESSONS.quiet)(a);
-  return { san: a.san, motif: a.motif, ...L };
+  let L = (LESSONS[a.motif] || LESSONS.quiet)(a);
+  const rs = moveReasons(fen, uci, { my: 'your', their: 'their' });
+  if (QUIET.has(a.motif) && rs.length) {
+    const top = rs[0], lesson = REASON_LESSON[top.key] || {};
+    const why = `${a.san} ${rs.slice(0, 2).map(r => r.text).join(', and it ')}.`;
+    L = { why: why + (a.motif === 'quiet' ? ' It doesn’t win material right away — it makes your position better for the moves to come.' : ''), strategy: lesson.strategy || L.strategy, spot: lesson.spot || L.spot };
+  } else if (rs.length && !QUIET.has(a.motif)) {
+    const extra = rs.find(r => !['threat', 'escape', 'defend'].includes(r.key));
+    if (extra) L = { ...L, why: `${L.why} It also ${extra.text}.` };
+  }
+  return { san: a.san, motif: a.motif, reasons: rs, ...L };
 }
 
 // Threat for the side to move (via null move): {san, loss}

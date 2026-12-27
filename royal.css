@@ -202,3 +202,75 @@ html.rot-l .tabbar, html.rot-r .tabbar { position: sticky; }
 [data-theme="light"] .splash-name { color: #1A1A1A; }
 [data-theme="light"] .splash-sub { color: #4A463F; }
 [data-theme="light"] .splash { --orn-rule: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 14'%3E%3Cg fill='none' stroke='%231A1A1A' stroke-width='1.2'%3E%3Cpath d='M4 7h70M126 7h70'/%3E%3Cpath d='M100 1l6 6-6 6-6-6z' fill='%232A6FB5' stroke='%232A6FB5'/%3E%3C/g%3E%3C/svg%3E"); }
+
+/* ── Full-width framed board with a–h / 1–8 around it ── */
+.bframe { position: relative; border: 1.5px solid var(--ink); outline: 1px solid color-mix(in srgb, var(--ink) 55%, transparent); outline-offset: 3px; background: var(--frame-fill); padding: 4px; margin: 6px -8px; box-shadow: 0 6px 18px rgba(0,0,0,.25); }
+.bframe.edge { padding: 4px 4px 17px 17px; }
+.bframe .board-wrap { width: 100%; max-width: none; }
+.bframe .board { border-radius: 0; box-shadow: 0 0 0 1px var(--ink); }
+.bframe .axis-x { position: absolute; left: 17px; right: 4px; bottom: 1px; display: grid; grid-template-columns: repeat(8, 1fr); text-align: center; font: 700 11px var(--font-serif); color: var(--muted); pointer-events: none; }
+.bframe .axis-y { position: absolute; left: 0; width: 17px; top: 4px; bottom: 17px; display: grid; grid-template-rows: repeat(8, 1fr); align-items: center; text-align: center; font: 700 11px var(--font-serif); color: var(--muted); pointer-events: none; }
+.board-row .bframe { flex: 1; min-width: 0; margin: 6px -8px; }
+.board-row:has(.eval-bar:not(.hidden)) .bframe { margin-left: 0; }
+.mini .bframe, .spot-board .bframe { margin: 6px 0; }
+.page-play-game .game-top { height: 34px; margin: 2px 0 4px; }
+.page-play-game .coach { margin-top: 0; }
+
+/* Captured pieces: a neat row for each side */
+.caps { display: flex; align-items: center; gap: 8px; height: 26px; font-size: .82em; }
+.caps .who { font-family: var(--font-serif); font-size: .68em; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); width: 104px; flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.caps .row-p { font-size: 19px; letter-spacing: -1px; line-height: 1; flex: 1; white-space: nowrap; overflow: hidden; }
+.caps .grp { margin-right: 7px; }
+.caps .adv { font-family: var(--font-serif); font-size: .8em; color: var(--k-gold); }
+
+/* Five buttons on one row; the rival's medallion is one of them */
+.tools.tools5 { grid-template-columns: repeat(5, 1fr); gap: 5px; }
+.tools5 .btn.tool { min-height: 54px; font-size: .6em; padding: 4px 2px; }
+.tools5 .rival svg.medal { width: 26px; height: 26px; }
+.tools5 .rival { position: relative; }
+.tools5 .rival.speaks::after { content: ""; position: absolute; top: 6px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--k-pink); }
+
+/* Back / forward through the moves */
+.review { display: flex; align-items: center; gap: 6px; margin: 2px 0 4px; }
+.review .btn.rv { min-height: 40px; padding: 4px 0; flex: 1; }
+.review .btn.rv .ti { width: 20px; height: 20px; }
+.review .pos { flex: 2.2; text-align: center; font-family: var(--font-serif); font-size: .7em; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.viewing { background: color-mix(in srgb, var(--k-sky) 22%, var(--card)); border: 1.5px solid var(--k-sky); border-radius: 3px; font-size: .85em; padding: 2px 8px; display: flex; justify-content: space-between; align-items: center; height: 34px; margin: 2px 0 4px; }
+.viewing.hidden, .game-top.hidden { display: none; }
+.linkbtn { background: none; border: 0; color: var(--text); font: inherit; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.linkbtn .ti { width: 16px; height: 16px; }
+.movelist .mv { cursor: pointer; border-radius: 2px; padding: 0 2px; }
+.movelist .mv.at { background: color-mix(in srgb, var(--k-sky) 35%, transparent); }
+
+/* Coach tags */
+.coach b.k { font-family: var(--font-serif); font-size: .84em; letter-spacing: .03em; }
+.tag { display: inline-block; font-family: var(--font-serif); font-size: .64em; letter-spacing: .06em; text-transform: uppercase; padding: 0 5px; border-radius: 2px; margin-right: 4px; vertical-align: 1px; }
+.tag.s { background: color-mix(in srgb, var(--good) 28%, transparent); } .tag.w { background: color-mix(in srgb, var(--bad) 28%, transparent); } .tag.y { background: color-mix(in srgb, var(--k-sky) 30%, transparent); }
+.m-say { color: var(--muted); }
+
+/* Engraved category icons */
+.tile-ic.engr svg { width: 28px; height: 28px; }
+.grid .tile:nth-child(6n+1) .tile-ic.engr { color: var(--k-teal); } .grid .tile:nth-child(6n+2) .tile-ic.engr { color: var(--k-pink); } .grid .tile:nth-child(6n+3) .tile-ic.engr { color: var(--k-gold); }
+.grid .tile:nth-child(6n+4) .tile-ic.engr { color: var(--k-violet); } .grid .tile:nth-child(6n+5) .tile-ic.engr { color: var(--k-orange); } .grid .tile:nth-child(6n+6) .tile-ic.engr { color: var(--k-sky); }
+.tile-ic.engr { filter: none; }
+.foryou .ci, .ci svg { width: 30px; height: 30px; color: var(--k-teal); flex: none; }
+
+/* Trainer & sparring */
+.rep-row { display: flex; gap: 10px; align-items: center; width: 100%; text-align: left; padding: 10px 12px; margin: 7px 0; }
+.rep-row .bar { height: 7px; margin-top: 6px; } .rep-row .bar div { height: 100%; }
+.pill { display: inline-block; font-family: var(--font-serif); font-size: .66em; letter-spacing: .06em; text-transform: uppercase; border: 1px solid var(--line); padding: 1px 6px; border-radius: 2px; color: var(--muted); }
+.met { border-top: 1px dashed var(--line); padding: 8px 0 2px; margin-top: 6px; } .met .row { margin-top: 6px; }
+.lbl2 { font-family: var(--font-serif); font-weight: 700; letter-spacing: .05em; text-transform: uppercase; font-size: .85em; }
+.choice { display: block; width: 100%; text-align: left; margin: 6px 0; padding: 10px 12px; }
+.choice.ok { border-color: var(--good); border-width: 2.5px; } .choice.no { border-color: var(--bad); opacity: .8; }
+.spot-board { max-width: 300px; margin: 0 auto; }
+.spar-list { max-height: 42vh; overflow-y: auto; margin: 8px 0; padding-right: 2px; }
+.spar-list h4 { margin: 10px 0 4px; font-family: var(--font-serif); font-size: .75em; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.spar-item { display: block; width: 100%; text-align: left; padding: 8px 12px; margin: 5px 0; }
+.spar-item.on, .item.on { border-width: 2.5px; border-color: var(--k-teal); }
+.look .swatches { margin-bottom: 6px; }
+
+/* Zoom: pinch to zoom in and out works everywhere (including on the board); quick double-taps never zoom */
+html, body { touch-action: manipulation; }
+.board-wrap { touch-action: pinch-zoom; }
+input, select, textarea { font-size: 16px; }

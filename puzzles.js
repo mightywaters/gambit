@@ -4,40 +4,73 @@ import { Chess } from './chess.js';
 import { S, save } from './store.js';
 import { PUZZLE_DATA } from './puzzledata.js';
 import { PUZZLE_SEEDS } from './middlegame.js';
+import { describeTactic } from './coach.js';
 
 export const CATEGORIES = [
+  { group: 'Made for you', items: [
+    { id: 'foryou', name: 'Made for you', icon: 'target', angles: ['mix'], desc: 'Puzzles weighted toward the mistakes that show up in your own games.' },
+  ] },
   { group: 'By stage of the game', items: [
-    { id: 'opening', name: 'Opening', icon: '🚀', angles: ['opening'], desc: 'Tactics in the first moves of the game.' },
-    { id: 'middlegame', name: 'Middlegame', icon: '⚔️', angles: ['middlegame'], desc: 'Where most games are won and lost.' },
-    { id: 'endgame', name: 'Endgame', icon: '🏁', angles: ['endgame'], desc: 'Few pieces left: technique and precision.' },
+    { id: 'opening', name: 'Opening', icon: 'book', angles: ['opening'], desc: 'Tactics in the first moves of the game.' },
+    { id: 'middlegame', name: 'Middlegame', icon: 'swords', angles: ['middlegame'], desc: 'Where most games are won and lost.' },
+    { id: 'endgame', name: 'Endgame', icon: 'flag', angles: ['endgame'], desc: 'Few pieces left: technique and precision.' },
   ] },
   { group: 'Tactics', items: [
-    { id: 'fork', name: 'Forks', icon: '🍴', angles: ['fork'], desc: 'One piece attacks two.' },
-    { id: 'pin', name: 'Pins', icon: '📌', angles: ['pin'], desc: 'Freeze a piece in front of a bigger one.' },
-    { id: 'skewer', name: 'Skewers', icon: '🍢', angles: ['skewer'], desc: 'Attack the big piece, win the one behind.' },
-    { id: 'discoveredAttack', name: 'Discovered attacks', icon: '💥', angles: ['discoveredAttack', 'discoveredCheck'], desc: 'Move one piece, unleash another.' },
-    { id: 'backRankMate', name: 'Back-rank mates', icon: '🏰', angles: ['backRankMate'], desc: 'Checkmate on the first or last rank.' },
-    { id: 'intermezzo', name: 'In-between moves', icon: '⏸️', angles: ['intermezzo'], desc: 'Zwischenzug: a surprise move before the expected one.' },
-    { id: 'capturingDefender', name: 'Remove the defender', icon: '🎯', angles: ['capturingDefender'], desc: 'Take the piece that guards everything.' },
-    { id: 'deflection', name: 'Deflection', icon: '↪️', angles: ['deflection'], desc: 'Lure a defender away from its job.' },
-    { id: 'combo', name: 'Mixed tactics', icon: '🔀', angles: ['backRankMate', 'intermezzo', 'capturingDefender', 'deflection', 'fork', 'pin', 'skewer', 'discoveredAttack'], desc: 'All the patterns shuffled together, like a real game.' },
+    { id: 'fork', name: 'Forks', icon: 'fork', angles: ['fork'], desc: 'One piece attacks two.' },
+    { id: 'pin', name: 'Pins', icon: 'pin', angles: ['pin'], desc: 'Freeze a piece in front of a bigger one.' },
+    { id: 'skewer', name: 'Skewers', icon: 'skewer', angles: ['skewer'], desc: 'Attack the big piece, win the one behind.' },
+    { id: 'discoveredAttack', name: 'Discovered attacks', icon: 'bolt', angles: ['discoveredAttack', 'discoveredCheck'], desc: 'Move one piece, unleash another.' },
+    { id: 'backRankMate', name: 'Back-rank mates', icon: 'tower', angles: ['backRankMate'], desc: 'Checkmate on the first or last rank.' },
+    { id: 'intermezzo', name: 'In-between moves', icon: 'hourglass', angles: ['intermezzo'], desc: 'Zwischenzug: a surprise move before the expected one.' },
+    { id: 'capturingDefender', name: 'Remove the defender', icon: 'target', angles: ['capturingDefender'], desc: 'Take the piece that guards everything.' },
+    { id: 'deflection', name: 'Deflection', icon: 'deflect', angles: ['deflection'], desc: 'Lure a defender away from its job.' },
+    { id: 'combo', name: 'Mixed tactics', icon: 'shuffle', angles: ['backRankMate', 'intermezzo', 'capturingDefender', 'deflection', 'fork', 'pin', 'skewer', 'discoveredAttack'], desc: 'All the patterns shuffled together, like a real game.' },
   ] },
   { group: 'Checkmates', items: [
-    { id: 'mateIn1', name: 'Mate in 1', icon: '1️⃣', angles: ['mateIn1'], desc: 'Spot the finishing blow.' },
-    { id: 'mateIn2', name: 'Mate in 2', icon: '2️⃣', angles: ['mateIn2'], desc: 'Two-move checkmates.' },
-    { id: 'mateIn3', name: 'Mate in 3+', icon: '3️⃣', angles: ['mateIn3', 'mateIn4'], desc: 'Longer forcing sequences.' },
+    { id: 'mateIn1', name: 'Mate in 1', icon: 'one', angles: ['mateIn1'], desc: 'Spot the finishing blow.' },
+    { id: 'mateIn2', name: 'Mate in 2', icon: 'two', angles: ['mateIn2'], desc: 'Two-move checkmates.' },
+    { id: 'mateIn3', name: 'Mate in 3+', icon: 'three', angles: ['mateIn3', 'mateIn4'], desc: 'Longer forcing sequences.' },
   ] },
   { group: 'Blunder avoidance', items: [
-    { id: 'defensiveMove', name: 'Find the defense', icon: '🛡️', angles: ['defensiveMove'], desc: 'You’re under attack. Find the only move that holds.' },
-    { id: 'hangingPiece', name: 'Hanging pieces', icon: '🎁', angles: ['hangingPiece'], desc: 'Spot free material — and learn what it looks like so you never leave your own.' },
-    { id: 'trappedPiece', name: 'Trapped pieces', icon: '🪤', angles: ['trappedPiece'], desc: 'Pieces with no safe squares.' },
-    { id: 'mine', name: 'My mistakes', icon: '🔁', angles: [], local: true, desc: 'Positions from your own games where you went wrong.' },
+    { id: 'defensiveMove', name: 'Find the defense', icon: 'shield', angles: ['defensiveMove'], desc: 'You’re under attack. Find the only move that holds.' },
+    { id: 'hangingPiece', name: 'Hanging pieces', icon: 'eye', angles: ['hangingPiece'], desc: 'Spot free material — and learn what it looks like so you never leave your own.' },
+    { id: 'trappedPiece', name: 'Trapped pieces', icon: 'lock', angles: ['trappedPiece'], desc: 'Pieces with no safe squares.' },
+    { id: 'mine', name: 'My mistakes', icon: 'back', angles: [], local: true, desc: 'Positions from your own games where you went wrong.' },
+    { id: 'missed', name: 'Missed puzzles', icon: 'redo', angles: [], local: 'missed', desc: 'Puzzles you got wrong or skipped. Try them again until they stick.' },
   ] },
   { group: 'Everything', items: [
-    { id: 'mix', name: 'Mix', icon: '🎲', angles: ['mix'], desc: 'Random puzzles at your level.' },
+    { id: 'mix', name: 'Mix', icon: 'dice', angles: ['mix'], desc: 'Random puzzles at your level.' },
   ] },
 ];
 export const ALL_CATS = CATEGORIES.flatMap(g => g.items);
+// A puzzle is shown only once. Ones you miss go to “Missed puzzles”.
+// ── Your weak spots, from your games and your puzzle results ──
+const TAG2THEME = { fork: 'fork', pin: 'pin', skewer: 'skewer', 'discovered attack': 'discoveredAttack', 'discovered check': 'discoveredAttack', mate: 'mateIn1', free: 'hangingPiece', 'winning capture': 'hangingPiece' };
+export const WEAK_LABEL = { fork: 'forks', pin: 'pins', skewer: 'skewers', discoveredAttack: 'discovered attacks', mateIn1: 'checkmates in 1', mateIn2: 'checkmates in 2', hangingPiece: 'loose (hanging) pieces', defensiveMove: 'defending against threats', backRankMate: 'back-rank mates', trappedPiece: 'trapped pieces', intermezzo: 'in-between moves', capturingDefender: 'removing the defender', deflection: 'deflections', mateIn3: 'longer checkmates' };
+export function weakProfile() {
+  const st = S(); const w = {}; const add = (t, n) => { if (WEAK_LABEL[t]) w[t] = (w[t] || 0) + n; };
+  const games = (st.games || []).slice(-25);
+  games.forEach((g, gi) => {
+    const rec = 0.5 + gi / games.length; // recent games count more
+    for (const i of g.info || []) {
+      if (i.by !== 'me' || !['mistake', 'blunder'].includes(i.cls)) continue;
+      const big = i.cls === 'blunder' ? 2 : 1;
+      try { if (i.best) for (const t of describeTactic(i.fen, i.best).tags) add(TAG2THEME[t], 1.2 * big * rec); } catch (e) { }   // what you missed
+      try { if (i.reply && i.afterFen) { const tg = describeTactic(i.afterFen, i.reply).tags; for (const t of tg) add(TAG2THEME[t], big * rec); if (!tg.length) add('defensiveMove', big * rec); } else add('defensiveMove', 0.5 * big * rec); } catch (e) { } // what you allowed
+      if (/undefended|hanging|for free/i.test(i.why || '')) add('hangingPiece', big * rec);
+      if (/checkmate/i.test(i.why || '')) add('mateIn2', 1.5 * big * rec);
+    }
+  });
+  for (const [t, v] of Object.entries(st.puzzleStats || {})) if (v.tried >= 4) { const miss = 1 - v.solved / v.tried; if (miss > 0.35) add(t, miss * 4); }
+  return Object.entries(w).sort((a, b) => b[1] - a[1]);
+}
+function pickWeighted(prof) { const tot = prof.reduce((a, [, v]) => a + v, 0); let r = Math.random() * tot; for (const [t, v] of prof) { r -= v; if (r <= 0) return t; } return prof[0][0]; }
+
+export function seenSet() { const st = S(); return new Set([...(st.solvedIds || []), ...(st.seenIds || [])]); }
+export function markSeen(p) {
+  if (!p || !p.id || p.source === 'mine' || p.daily) return; const st = S(); st.seenIds = st.seenIds || [];
+  if (!st.seenIds.includes(p.id)) { st.seenIds.push(p.id); if (st.seenIds.length > 8000) st.seenIds.splice(0, st.seenIds.length - 8000); save(); }
+}
 export const THEME_NAMES = {
   fork: 'Fork', pin: 'Pin', skewer: 'Skewer', discoveredAttack: 'Discovered attack', discoveredCheck: 'Discovered check', backRankMate: 'Back-rank mate',
   intermezzo: 'In-between move', capturingDefender: 'Remove the defender', deflection: 'Deflection', attraction: 'Attraction', hangingPiece: 'Hanging piece',
@@ -123,7 +156,7 @@ function fromPack(row) {
   return { id: 'li_' + row.id, prevFen: row.fen, last: m.from + m.to, fen: c.fen(), solution: mv.slice(1), rating: row.rating, themes: row.themes, source: 'pack', url: 'https://lichess.org/training/' + row.id };
 }
 export async function packPuzzle(cat, target) {
-  const st = S(); const solved = new Set(st.solvedIds);
+  const st = S(); const solved = seenSet();
   const order = BANDS.slice().sort((a, b) => Math.abs(a + 100 - target) - Math.abs(b + 100 - target));
   const match = r => cat.angles.includes('mix') || r.themes.some(t => cat.angles.includes(t));
   for (const lo of order) {
@@ -153,20 +186,26 @@ export function builtIn() {
 
 // Get the next puzzle for a category. Uses a cached queue per category, refilled from Lichess when online.
 export async function nextPuzzle(catId, shift = 0) {
-  const st = S(); const cat = ALL_CATS.find(c => c.id === catId) || ALL_CATS.at(-1);
+  const st = S(); let cat = ALL_CATS.find(c => c.id === catId) || ALL_CATS.at(-1);
+  if (catId === 'foryou') { const prof = weakProfile().slice(0, 5); const t = prof.length ? (Math.random() < 0.8 ? pickWeighted(prof) : 'mix') : 'mix'; cat = { ...cat, angles: [t] }; catId = 'foryou-' + t; }
+  if (cat.local === 'missed') {
+    const ms = st.missed || [];
+    if (!ms.length) return { empty: true, msg: 'No missed puzzles — every puzzle you got wrong or skipped will wait for you here.' };
+    return { ...ms[0], again: true };
+  }
   if (cat.local) {
     const mine = st.myPuzzles.filter(p => !p.mastered);
     if (!mine.length) return { empty: true, msg: 'No saved mistakes yet. Play some games against the computer — every blunder you make becomes a puzzle here.' };
     return mine[Math.floor(Math.random() * mine.length)];
   }
-  st.cache[catId] = (st.cache[catId] || []).filter(p => !st.solvedIds.includes(p.id));
+  const seen = seenSet(); st.cache[catId] = (st.cache[catId] || []).filter(p => !seen.has(p.id));
   const q = st.cache[catId];
   const target = st.puzzleRating + shift;
   const refill = async () => {
     const angle = cat.angles[Math.floor(Math.random() * cat.angles.length)];
     const got = await fetchLichess(angle, difficultyFor(target), 15);
     const have = new Set(q.map(p => p.id));
-    for (const p of got) if (!have.has(p.id) && !st.solvedIds.includes(p.id)) q.push(p);
+    for (const p of got) if (!have.has(p.id) && !seen.has(p.id)) q.push(p);
     if (q.length > 60) q.splice(0, q.length - 60);
     save();
   };
@@ -179,7 +218,7 @@ export async function nextPuzzle(catId, shift = 0) {
   // Offline (or Lichess unreachable): the built-in pack of ~30,000 puzzles
   const pk = await packPuzzle(cat, target); if (pk) return { ...pk, offline: navigator.onLine === false };
   // Last resort: hand-made puzzles
-  const bi = builtIn().filter(p => !st.solvedIds.includes(p.id));
+  const bi = builtIn().filter(p => !seenSet().has(p.id));
   const themed = bi.filter(p => cat.angles.some(a => (THEME_NAMES[a] || a).toLowerCase().includes(p.themes[0].toLowerCase().split(' ')[0])));
   const pool = themed.length ? themed : bi;
   if (pool.length) return { ...pool[Math.floor(Math.random() * pool.length)], offline: true };
@@ -203,6 +242,12 @@ export function recordResult(p, solved) {
   const st = S();
   for (const t of p.themes || []) { const k = t; const s = st.puzzleStats[k] || (st.puzzleStats[k] = { tried: 0, solved: 0 }); s.tried++; if (solved) s.solved++; }
   if (solved && !st.solvedIds.includes(p.id)) { st.solvedIds.push(p.id); if (st.solvedIds.length > 3000) st.solvedIds.shift(); }
+  // Missed puzzles: keep the ones you got wrong; remove them once solved
+  st.missed = st.missed || [];
+  const mi = st.missed.findIndex(x => x.id === p.id);
+  if (!solved && p.source !== 'mine' && mi < 0) { const { again, ...keep } = p; st.missed.push(keep); if (st.missed.length > 300) st.missed.shift(); }
+  if (solved && mi >= 0) st.missed.splice(mi, 1);
+  else if (!solved && mi >= 0) st.missed.push(st.missed.splice(mi, 1)[0]); // to the back of the queue
   if (p.source === 'mine') { const m = st.myPuzzles.find(x => x.id === p.id); if (m) { m.streak = solved ? (m.streak || 0) + 1 : 0; if (m.streak >= 2) m.mastered = true; } }
   save();
 }

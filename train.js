@@ -1,17 +1,18 @@
 // Openings, middlegame lessons, endgame lessons + drills, and the puzzle trainer.
 import { Chess } from './chess.js';
-import { Board } from './board.js';
-import { h, modal, toast, sound } from './ui.js';
+import { Board, boardFrame } from './board.js';
+import { h, modal, toast, sound, icon } from './ui.js';
 import { S, save } from './store.js';
 import { OPENINGS, OPENING_GROUPS, parseLine } from './openings.js';
 import { MIDDLEGAME, PUZZLE_SEEDS } from './middlegame.js';
 import { ENDGAMES, PAWN_DRILLS, randomDrill } from './endgame.js';
-import { CATEGORIES, ALL_CATS, THEME_NAMES, THEME_TIPS, nextPuzzle, updatePuzzleRating, recordResult, builtIn, saveForOffline, dailyPuzzle } from './puzzles.js';
+import { CATEGORIES, ALL_CATS, THEME_NAMES, THEME_TIPS, nextPuzzle, updatePuzzleRating, recordResult, builtIn, saveForOffline, dailyPuzzle, markSeen, weakProfile, WEAK_LABEL } from './puzzles.js';
 import { PUZZLE_DATA } from './puzzledata.js';
 import { uciToMove, describeTactic, explainGood } from './coach.js';
 import { LEVELS } from './engine.js';
 import { coachBox, oppDelay } from './lessonui.js';
 import { teach, teachHtml, threatInfo } from './teach.js';
+import { cardResult, dueCards } from './trainer.js';
 import { nullMoveFen } from './coach.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -45,14 +46,14 @@ export function openingView(root, ctx, { id }) {
 }
 function sanLine(mv) { return mv.map((m, i) => (i % 2 === 0 ? (i / 2 + 1) + '. ' : '') + m.san).join(' '); }
 
-export function openingLine(root, ctx, { id, line, mode }) {
+export function openingLine(root, ctx, { id, line, mode, drill }) {
   const st = S(); const o = OPENINGS.find(x => x.id === id); const L = o.lines[line]; const mv = parseLine(L.moves);
   let practiceMove = () => { }; let ply = 0; const chess = new Chess(); let mistakes = 0; let busy = false;
   root.append(h('h1', { class: 'small-h' }, `${o.name}`), h('div', { class: 'muted small' }, L.name));
-  const { el: note, set: setNote } = coachBox('📖');
-  const boardEl = h('div'); const ctrls = h('div', { class: 'tools' });
-  root.append(note, boardEl, ctrls);
-  const board = new Board(boardEl, { orientation: o.side, coords: st.settings.coords, animate: st.settings.animate, movable: () => mode === 'practice' && !busy && chess.turn() === o.side && ply < mv.length ? o.side : null, onMove: (f, t, p) => practiceMove(f, t, p) });
+  const { el: note, set: setNote, append: appendNote } = coachBox('📖');
+  const BF = boardFrame(); const boardEl = BF.inner; const ctrls = h('div', { class: 'tools' });
+  root.append(note, BF.el, ctrls);
+  const board = BF.attach(new Board(boardEl, { frame: false, orientation: o.side, coords: BF.inSquares, animate: st.settings.animate, movable: () => mode === 'practice' && !busy && chess.turn() === o.side && ply < mv.length ? o.side : null, onMove: (f, t, p) => practiceMove(f, t, p) }));
   ctx.onLeave(() => board.destroy());
   const last = () => { const hs = chess.history({ verbose: true }); const l = hs[hs.length - 1]; return l ? { from: l.from, to: l.to } : null; };
   const goTo = (n, anim) => { chess.reset(); for (let i = 0; i < n; i++) chess.move(mv[i].san); ply = n; board.setPosition(chess.fen(), last(), anim); board.setArrows([]); };
@@ -94,6 +95,12 @@ export function openingLine(root, ctx, { id, line, mode }) {
       const s = st.openingStats[id] || (st.openingStats[id] = { practiced: 0, perfect: false }); s.practiced++; if (!mistakes) s.perfect = true; save();
       setNote(mistakes ? `Line complete with ${mistakes} slip${mistakes > 1 ? 's' : ''}. Practice it again until it’s automatic!` : '🎉 Perfect! You know this line. Tap 🤖 Play on to continue the game from here against the computer.', 'good');
       sound('good');
+      if (drill) {
+        const c = cardResult(id, line, mistakes); const days = Math.round((c.due - Date.now()) / 864e5);
+        const nx = dueCards();
+        appendNote(`<div class="small" style="margin-top:4px">Next review: ${days <= 0 ? 'later today' : days === 1 ? 'tomorrow' : 'in ' + days + ' days'}.</div>`);
+        root.append(h('div', { class: 'row' }, nx.length ? h('button', { class: 'btn primary', onclick: () => ctx.go('opening-line', { id: nx[0].id, line: nx[0].line, mode: 'practice', drill: 1 }) }, `Next line (${nx.length} left)`) : h('button', { class: 'btn primary', onclick: () => ctx.go('trainer') }, 'All done for today ✓'), h('button', { class: 'btn', onclick: () => ctx.go('trainer') }, 'Trainer')));
+      }
     };
     goTo(0); step();
   }
@@ -140,13 +147,13 @@ export function drillView(root, ctx, { kind, fen }) {
   const chess = new Chess(startFen); let busy = true, over = false, token = 0, startMate = null, userMoves = 0, showMate = true;
   root.append(h('h1', { class: 'small-h' }, `Drill: ${DRILL_NAME[kind]}`));
   const { el: note, set: setNote } = coachBox('♚', 'Loading…');
-  const boardEl = h('div');
-  root.append(note, boardEl, h('div', { class: 'tools' },
+  const BF = boardFrame(); const boardEl = BF.inner;
+  root.append(note, BF.el, h('div', { class: 'tools' },
     h('button', { class: 'btn tool', onclick: () => hint() }, '💡 Hint'),
     h('button', { class: 'btn tool', onclick: () => takeBack() }, '↩️ Back'),
     h('button', { class: 'btn tool', onclick: () => ctx.go('drill', { kind, fen: startFen, _r: Math.random() }) }, '🔄 Retry'),
     h('button', { class: 'btn tool primary', onclick: () => ctx.go('drill', { kind, _r: Math.random() }) }, '🆕 New')));
-  const board = new Board(boardEl, { orientation: 'w', coords: st.settings.coords, animate: st.settings.animate, movable: () => (!busy && !over && chess.turn() === 'w') ? 'w' : null, onMove: (f, t, p) => move(f + t + (p || '')), choosePromotion: () => Promise.resolve('q') });
+  const board = BF.attach(new Board(boardEl, { frame: false, orientation: 'w', coords: BF.inSquares, animate: st.settings.animate, movable: () => (!busy && !over && chess.turn() === 'w') ? 'w' : null, onMove: (f, t, p) => move(f + t + (p || '')), choosePromotion: () => Promise.resolve('q') }));
   ctx.onLeave(() => { token++; board.destroy(); });
   const last = () => { const hs = chess.history({ verbose: true }); const l = hs[hs.length - 1]; return l ? { from: l.from, to: l.to } : null; };
   const ds = st.drillStats[kind] || (st.drillStats[kind] = { tries: 0, mates: 0, best: null });
@@ -206,18 +213,22 @@ export function dailyCard(ctx) {
 
 export function puzzlesHome(root, ctx) {
   const st = S(); let shift = st.settings.puzzleShift || 0;
-  root.append(h('h1', {}, 'Puzzles'), dailyCard(ctx),
+  const prof = weakProfile().slice(0, 3);
+  const fy = h('div', { class: 'card foryou' }, h('div', { class: 'row', style: { alignItems: 'center', gap: '12px', flexWrap: 'nowrap' } }, h('span', { class: 'ci', html: icon('target', 'ci') }),
+      h('div', { style: { flex: 1 } }, h('b', { class: 'lbl2' }, 'Made for you'), h('div', { class: 'small' }, prof.length ? `Your games show the most trouble with ${prof.map(([t]) => WEAK_LABEL[t]).join(', ').replace(/, ([^,]*)$/, ' and $1')}. These puzzles come up more often.` : 'Play a few games: puzzles here will lean toward the mistakes that show up in your play.'))),
+    h('button', { class: 'btn primary', style: { width: '100%', marginTop: '8px' }, onclick: () => ctx.go('puzzle', { cat: 'foryou' }) }, 'Start'));
+  root.append(h('h1', {}, 'Puzzles'), fy, dailyCard(ctx),
     h('div', { class: 'card rating-card' }, h('div', {}, h('div', { class: 'muted small' }, 'Puzzle rating'), h('div', { class: 'big-num' }, st.puzzleRating)),
       h('div', { class: 'muted small' }, navigator.onLine === false ? '📴 Offline: using the built-in pack of 30,000 puzzles.' : '♾️ Endless puzzles from the Lichess library (millions of real-game positions), matched to your level. 30,000 more are built in for offline use.')));
   const seg = h('div', { class: 'seg' }, [[-250, 'Easier'], [0, 'My level'], [250, 'Harder']].map(([v, l]) => h('button', { class: 'seg-btn' + (shift === v ? ' on' : ''), onclick: e => { shift = v; st.settings.puzzleShift = v; save(); [...seg.children].forEach(b => b.classList.remove('on')); e.currentTarget.classList.add('on'); } }, l)));
   root.append(h('div', { class: 'card' }, h('h3', {}, 'Difficulty'), seg));
-  for (const g of CATEGORIES) {
+  for (const g of CATEGORIES.filter(g => g.group !== 'Made for you')) {
     root.append(h('h2', { class: 'sec' }, g.group));
     const grid = h('div', { class: 'grid' });
     for (const c of g.items) {
       const stt = c.angles.map(a => st.puzzleStats[a]).filter(Boolean); const tried = stt.reduce((a, s) => a + s.tried, 0), solved = stt.reduce((a, s) => a + s.solved, 0);
       const extra = c.local ? `${st.myPuzzles.filter(p => !p.mastered).length} to fix` : tried ? `${Math.round(100 * solved / tried)}% of ${tried}` : '';
-      grid.append(h('button', { class: 'tile', onclick: () => ctx.go('puzzle', { cat: c.id }) }, h('span', { class: 'tile-ic' }, c.icon), h('b', {}, c.name), h('span', { class: 'muted small' }, extra || c.desc)));
+      grid.append(h('button', { class: 'tile', onclick: () => ctx.go('puzzle', { cat: c.id }) }, h('span', { class: 'tile-ic engr', html: icon(c.icon) }), h('b', {}, c.name), h('span', { class: 'muted small' }, extra || c.desc)));
     }
     root.append(grid);
   }
@@ -228,12 +239,12 @@ export function puzzlesHome(root, ctx) {
 export function puzzleView(root, ctx, params) {
   const st = S(); const cat = ALL_CATS.find(c => c.id === params.cat);
   let dailyDone = false; let lastLesson = null; let p = null, chess = null, step = 0, failed = false, solvedFlag = false, busy = true, hintStage = 0, streak = 0;
-  root.append(h('h1', { class: 'small-h' }, params.daily ? 'Puzzle of the Day' : cat ? `${cat.icon} ${cat.name}` : 'Puzzle'));
+  root.append(h('h1', { class: 'small-h' }, params.daily ? 'Puzzle of the Day' : cat ? cat.name : 'Puzzle'));
   const info = h('div', { class: 'pz-info' });
   const { el: note, set: setNote } = coachBox('🧩', 'Loading puzzle…');
-  const boardEl = h('div'); const tools = h('div', { class: 'tools' });
-  root.append(info, note, boardEl, tools);
-  const board = new Board(boardEl, { coords: st.settings.coords, animate: st.settings.animate, movable: () => (!busy && chess && step < p.solution.length && !solvedFlag) ? me() : null, onMove: (f, t, pr) => tryMove(f, t, pr), choosePromotion: (c) => modal({ title: 'Promote to…', body: '', buttons: [['q', 'Queen'], ['r', 'Rook'], ['b', 'Bishop'], ['n', 'Knight']].map(([v, l]) => ({ label: l, value: v })) }) });
+  const BF = boardFrame(); const boardEl = BF.inner; const tools = h('div', { class: 'tools' });
+  root.append(info, note, BF.el, tools);
+  const board = BF.attach(new Board(boardEl, { frame: false, coords: BF.inSquares, animate: st.settings.animate, movable: () => (!busy && chess && step < p.solution.length && !solvedFlag) ? me() : null, onMove: (f, t, pr) => tryMove(f, t, pr), choosePromotion: (c) => modal({ title: 'Promote to…', body: '', buttons: [['q', 'Queen'], ['r', 'Rook'], ['b', 'Bishop'], ['n', 'Knight']].map(([v, l]) => ({ label: l, value: v })) }) }));
   ctx.onLeave(() => board.destroy());
   let myColor = 'w'; const me = () => myColor;
   const nextBtn = h('button', { class: 'btn tool primary', onclick: () => load() }, 'Next ▶');
@@ -241,12 +252,15 @@ export function puzzleView(root, ctx, params) {
   const last = () => { const hs = chess.history({ verbose: true }); const l = hs[hs.length - 1]; return l ? { from: l.from, to: l.to } : null; };
 
   async function load() {
+    // Skipped without trying? It waits in “Missed puzzles”.
+    if (p && !solvedFlag && !failed && p.source !== 'mine' && !p.daily && step === 0) { const ms = (st.missed = st.missed || []); if (!ms.some(x => x.id === p.id)) { const { again, ...keep } = p; ms.push(keep); save(); } }
     busy = true; failed = false; solvedFlag = false; step = 0; hintStage = 0; board.setArrows([]); board.setMarks({});
     setNote('<span class="thinking">Finding a puzzle…</span>');
     if (params.fixed) { const b = builtIn().find(x => x.id === params.fixed); p = b; }
     else if (params.daily && !dailyDone) { dailyDone = true; p = await dailyPuzzle(); }
     else p = await nextPuzzle(params.cat, st.settings.puzzleShift || 0);
     if (!p || p.empty) { setNote(p ? p.msg : 'No puzzle found.', 'warn'); return; }
+    markSeen(p);
     chess = new Chess(p.fen);
     myColor = chess.turn(); board.setOrientation(myColor);
     info.innerHTML = '';

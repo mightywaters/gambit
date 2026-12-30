@@ -8,6 +8,7 @@ import { TEXTURE_NAMES } from './textures.js';
 import { canVibrate, knightVideo, icon } from './ui.js';
 import { MASTERS, masterById } from './masters.js';
 import { trainerView, spotView, dueCards } from './trainer.js';
+import { localSetup, friendHome, friendWait, joinView, corrIncoming } from './friend.js';
 import { PIECE_SETS } from './pieces.js';
 import { playSetup, playView, reviewView, medalHtml } from './play.js';
 import { openingsHome, openingView, openingLine, middleHome, lessonView, endHome, endgameView, drillView, puzzlesHome, puzzleView, dailyCard } from './train.js';
@@ -57,7 +58,7 @@ const ctx = {
   onLeave(fn) { leaveFns.push(fn); },
 };
 const ROUTES = {
-  home: [homeView, 'Royal Gambit'], play: [playSetup, 'Play'], learn: [learnView, 'Study'], trainer: [trainerView, 'Opening Trainer'], spot: [spotView, 'Spot the Opening'], 'play-game': [playView, 'Game'], review: [reviewView, 'Review'],
+  home: [homeView, 'Royal Gambit'], play: [playSetup, 'Play'], learn: [learnView, 'Study'], trainer: [trainerView, 'Opening Trainer'], local: [localSetup, 'Two players'], friend: [friendHome, 'Play a friend'], 'friend-wait': [friendWait, 'Play a friend'], join: [joinView, 'Join a game'], move: [corrIncoming, 'Play by text'], spot: [spotView, 'Spot the Opening'], 'play-game': [playView, 'Game'], review: [reviewView, 'Review'],
   puzzles: [puzzlesHome, 'Puzzles'], puzzle: [puzzleView, 'Puzzle'], openings: [openingsHome, 'Openings'], opening: [openingView, 'Opening'], 'opening-line': [openingLine, 'Opening'],
   middlegame: [middleHome, 'Middlegame'], lesson: [lessonView, 'Lesson'], endgames: [endHome, 'Endgame'], endgame: [endgameView, 'Endgame'], drill: [drillView, 'Drill'],
   progress: [progressView, 'Chronicles'], settings: [settingsView, 'Settings'], install: [installView, 'Add to Home Screen'], credits: [creditsView, 'Credits'],
@@ -73,11 +74,11 @@ function route() {
   drawTabs(name);
   const page = h('div', { class: 'page page-' + name }); main.append(page);
   const ap = page.append.bind(page); page.append = (...k) => ap(...k.flat().filter(x => x != null && x !== false));
-  try { view(page, ctx, params); } catch (e) { console.error(e); page.append(h('p', {}, 'Something went wrong: ' + e.message)); }
+  try { view(page, ctx, params, q); } catch (e) { console.error(e); page.append(h('p', {}, 'Something went wrong: ' + e.message)); }
 }
 // Bottom tab bar (hidden while playing, so the board has room)
 const TABS = [['home', 'Home', 'home'], ['play', 'Play', 'play'], ['puzzles', 'Puzzles', 'puzzle'], ['learn', 'Study', 'learn'], ['progress', 'Profile', 'profile']];
-const TAB_OF = { home: 'home', play: 'play', review: 'progress', puzzles: 'puzzles', openings: 'learn', opening: 'learn', trainer: 'learn', spot: 'learn', 'opening-line': 'learn', middlegame: 'learn', lesson: 'learn', endgames: 'learn', endgame: 'learn', progress: 'progress', settings: 'progress', install: 'progress', credits: 'progress', learn: 'learn' };
+const TAB_OF = { home: 'home', play: 'play', review: 'progress', puzzles: 'puzzles', openings: 'learn', opening: 'learn', trainer: 'learn', spot: 'learn', local: 'play', friend: 'play', 'friend-wait': 'play', join: 'play', move: 'play', 'opening-line': 'learn', middlegame: 'learn', lesson: 'learn', endgames: 'learn', endgame: 'learn', progress: 'progress', settings: 'progress', install: 'progress', credits: 'progress', learn: 'learn' };
 const FULL = new Set(['play-game', 'puzzle', 'drill']);
 const tabbar = h('nav', { class: 'tabbar', 'aria-label': 'Sections' }); (document.getElementById('app') || document.body).append(tabbar);
 function drawTabs(name) {
@@ -149,7 +150,7 @@ function progressView(root) {
     root.append(h('div', { class: 'card' }, h('h3', {}, 'Blunders per game (last 15)'), lineChart(last.map(x => ({ r: x.blunders })), { color: 'var(--bad)' }), h('p', { class: 'muted small' }, 'The single best number to push down. Under 1 blunder per game is 1000-level chess.')));
     const list = h('div', { class: 'list' });
     g.slice().reverse().slice(0, 12).forEach((x, i) => { const m = x.master && masterById(x.master); list.append(h('button', { class: 'item match', onclick: () => ctx.go('review', { index: g.length - 1 - i }) }, h('span', { html: medalHtml(m, 46) }),
-      h('div', {}, h('b', {}, m ? m.name : `Practice bot`), h('div', { class: 'small' }, `${x.result === 'win' ? 'VICTORY' : x.result === 'draw' ? 'DRAW' : 'DEFEAT'} · ${Math.ceil(x.moves / 2)} moves · plays ≈${x.level}`), h('div', { class: 'muted small' }, `Accuracy ${x.accuracy}% · ${x.blunders} blunder${x.blunders === 1 ? '' : 's'}`)),
+      h('div', {}, h('b', {}, m ? m.name : x.opp ? (x.mode === 'local' ? x.opp : 'vs ' + x.opp) : `Practice bot`), h('div', { class: 'small' }, `${x.mode === 'local' ? 'PASS & PLAY' : x.result === 'win' ? 'VICTORY' : x.result === 'draw' ? 'DRAW' : 'DEFEAT'} · ${Math.ceil(x.moves / 2)} moves${x.level ? ` · plays ≈${x.level}` : x.opp ? ' · with a friend' : ''}`), h('div', { class: 'muted small' }, `Accuracy ${x.accuracy}% · ${x.blunders} blunder${x.blunders === 1 ? '' : 's'}`)),
       h('span', { class: 'm-when' }, whenStr(x.t)))); });
     root.append(h('h2', { class: 'sec' }, 'Recent matches'), list);
   }

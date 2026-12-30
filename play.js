@@ -6,6 +6,9 @@ import { SPAR, sparById, sparMaster } from './spar.js';
 import { explainOpponentMove } from './positional.js';
 import { lookSheet } from './look.js';
 import { noteOpening } from './trainer.js';
+import * as net from './online.js';
+import { sendCorr } from './friend.js';
+
 import { boardFrame } from './board.js';
 import { h, modal, toast, sound, knightVideo, icon } from './ui.js';
 import { S, save } from './store.js';
@@ -44,17 +47,22 @@ export function playSetup(root, ctx) {
   async function challenge(m) {
     st.settings.lastMaster = m.id; save();
     let color = st.settings.lastColor || 'w'; const auto = autoElo(m, st); const choices = strengthChoices(m, auto); let elo = choices[0];
-    const strRow = h('div', { class: 'str-row' }, choices.map((e, i) => h('button', { class: 'chip-btn' + (e === elo ? ' on' : ''), onclick: ev => { elo = e; [...strRow.children].forEach(b => b.classList.remove('on')); ev.currentTarget.classList.add('on'); } }, i === 0 ? `Auto ≈${e}` : e === m.elo ? `Full strength ${e}` : `≈${e}`)));
-    const body = h('div', { class: 'm-detail' },
-      h('div', { class: 'center-t', html: medalHtml(m, 92) }), h('div', { class: 'm-title center-t' }, m.title),
-      h('p', { class: 'm-quote' }, '“' + m.taunts.opening[0] + '”'),
-      h('p', {}, m.bio),
-      h('div', { class: 'lbl' }, 'What to expect'), h('ul', { class: 'tight' }, m.expect.map(x => h('li', {}, x))),
-      h('div', { class: 'lbl' }, 'How to beat ' + m.name.split(' ').pop()), h('p', {}, m.beat),
-      h('div', { class: 'lbl' }, 'Signature openings'), h('p', { class: 'small' }, signature(m)),
-      h('div', { class: 'lbl' }, 'Strength'), h('p', { class: 'muted small' }, `${m.elo} is ${m.name.split(' ').pop()}’s full strength. “Auto” starts about 100 points above your rating and climbs 75 points each time you win (drops 50 when you lose), so the games stay challenging. Pick “Full strength” for the real ${m.elo}.`), strRow,
+    const strRow = h('div', { class: 'str-row' }, choices.map((e, i) => h('button', { class: 'chip-btn' + (e === elo ? ' on' : ''), onclick: ev => { elo = e; [...strRow.children].forEach(b => b.classList.remove('on')); ev.currentTarget.classList.add('on'); } }, i === 0 ? `Auto ≈${e}` : e === m.elo ? `Full ${e}` : `≈${e}`)));
+    // Compact card: everything fits on one phone screen; details sit behind three small tabs
+    const panes = { expect: h('ul', { class: 'tight sm' }, m.expect.map(x => h('li', {}, x))), beat: h('p', { class: 'sm' }, m.beat), open: h('p', { class: 'sm' }, signature(m)) };
+    const pane = h('div', { class: 'cpane' }, panes.expect);
+    const tabs = h('div', { class: 'ctabs' }, [['expect', 'Expect'], ['beat', 'How to beat'], ['open', 'Openings'], ['about', 'About']].map(([k, l], i) => h('button', { class: i ? '' : 'on', onclick: e => { [...tabs.children].forEach(x => x.classList.remove('on')); e.currentTarget.classList.add('on'); pane.innerHTML = ''; pane.append(k === 'about' ? h('p', { class: 'sm' }, m.bio) : panes[k]); } }, l)));
+    const body = h('div', { class: 'm-detail compact' },
+      h('div', { class: 'chdr' }, h('span', { html: medalHtml(m, 58) }), h('div', {}, h('div', { class: 'm-title' }, m.title), h('div', { class: 'small' }, `${m.playStyle} · Full ${m.elo}`))),
+      h('p', { class: 'm-quote sm' }, '“' + m.taunts.opening[0] + '”'),
+      tabs, pane,
+      h('div', { class: 'lbl' }, 'Strength'), strRow,
       h('div', { class: 'lbl' }, 'You play'), colorSeg(() => color, v => { color = v; st.settings.lastColor = v; save(); }),
-      h('button', { class: 'btn', style: { marginTop: '10px', width: '100%' }, onclick: () => lookSheet(ctx, { master: m.id }), html: icon('palette', 'ti') + ' Board & pieces' }));
+      h('p', { class: 'muted tiny' }, `Auto starts ~100 above your rating, +75 when you win, −50 when you lose. Full strength is the real ${m.elo}.`));
+    const v0 = await modal({ title: m.name, body, cls: 'sheet challenge', buttons: [{ label: 'Begin the match', value: 'go', cls: 'primary' }, { label: '🎨 Board', value: 'look' }, { label: 'Not now', value: null }] });
+    if (v0 === 'look') { await lookSheet(ctx, { master: m.id }); return challenge(m); }
+    if (v0 === 'go') ctx.go('play-game', { color: pickColor(color), master: m.id, elo, auto: elo === choices[0] });
+    return;
     const v = await modal({ title: m.name, body, cls: 'sheet', buttons: [{ label: 'Begin the match', value: 'go', cls: 'primary' }, { label: 'Not now', value: null }] });
     if (v === 'go') ctx.go('play-game', { color: pickColor(color), master: m.id, elo, auto: elo === choices[0] });
   }
@@ -90,6 +98,9 @@ export function playSetup(root, ctx) {
     st.current ? h('div', { class: 'card accent' }, h('b', {}, 'You have a match in progress.'), h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: () => ctx.go('play-game', { resume: true }) }, 'Resume'), h('button', { class: 'btn', onclick: () => { st.current = null; save(); ctx.go('play'); } }, 'Discard'))) : null,
     h('p', { class: 'muted center-t' }, 'Choose your opponent. Every Court Master plays in their own way — and can play at your level.'),
     roster,
+    h('h2', { class: 'sec' }, 'Play a person'),
+    h('div', { class: 'row people-row' }, h('button', { class: 'btn plaque', onclick: () => ctx.go('local'), html: icon('swords', 'pi') + '<span class="pt">Pass &amp; Play<small>Two people, one phone</small></span>' }),
+      h('button', { class: 'btn plaque', onclick: () => ctx.go('friend'), html: icon('phone', 'pi') + '<span class="pt">Play a Friend<small>Two phones, live or by text</small></span>' })),
     h('h2', { class: 'sec' }, 'Opening sparring'),
     h('div', { class: 'card' }, h('p', { class: 'small', style: { marginTop: 0 } }, `Pick an opening and the computer plays it against you, so you learn to recognize it and answer it. ${SPAR.filter(x => x.by === 'w').length} White openings and ${SPAR.filter(x => x.by === 'b').length} Black defenses.`),
       h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: () => sparSheet('w') }, 'I play Black'), h('button', { class: 'btn', onclick: () => sparSheet('b') }, 'I play White'))),
@@ -111,13 +122,21 @@ function signature(m) { return ({
 export function playView(root, ctx, params = {}) {
   const st = S(); const set = st.settings;
   let g; // game state
-  if (params.resume && st.current) { g = st.current; }
+  if (params.online && st.online) { g = st.online.g; }
+  else if (params.corr && st.corr && st.corr[params.corr]) { g = st.corr[params.corr]; }
+  else if (params.local) { g = { mode: 'local', names: params.names, sit: params.sit, coachOn: params.coach !== false, net: !!params.net, color: 'w', level: 2, startFen: params.fen || new Chess().fen(), moves: [], info: [] }; }
+  else if (params.resume && st.current) { g = st.current; }
   else g = { color: params.color || 'w', level: params.level ?? 2, master: params.master || null, spar: params.spar || null, auto: !!params.auto, elo: params.elo || null, startFen: params.fen || new Chess().fen(), moves: [], info: [], title: params.title || null };
   const chess = new Chess(g.startFen); for (const u of g.moves) uciToMove(chess, u);
   const master = g.master ? masterById(g.master) : null;
   const spar = g.spar ? sparById(g.spar) : null; const bookBot = master || (spar ? sparMaster(spar) : null);
   const level = master ? levelFor(g.elo || master.elo) : spar ? levelFor(g.elo || 700) : LEVELS[g.level];
-  const botName = master ? master.name : spar ? 'The computer' : `${level.name} bot`, botPoss = master ? master.poss : 'its'; const me = g.color, bot = me === 'w' ? 'b' : 'w';
+  const MODE = g.mode || 'bot'; const human = MODE !== 'bot', local = MODE === 'local', remote = MODE === 'online' || MODE === 'corr';
+  if (human) g.noNet = !(local && g.net);
+  let me = local ? chess.turn() : g.color, bot = me === 'w' ? 'b' : 'w';
+  const nameOf = c => (g.names && g.names[c]) || (c === 'w' ? 'White' : 'Black');
+  let botName = human ? nameOf(bot) : master ? master.name : spar ? 'The computer' : `${level.name} bot`; const botPoss = master ? master.poss : 'their';
+  if (human) root.classList.add('people', 'mode-' + MODE); if (local && g.sit === 'face') root.classList.add('face');
   const fromStart = g.startFen === new Chess().fen();
   let pre = null; let busy = false; let pendingOpeningNote = null; let lastUserMoveAt = 0; let over = false; let token = 0; let hintStage = 0;
 
@@ -135,23 +154,24 @@ export function playView(root, ctx, params = {}) {
   const viewBar = h('div', { class: 'viewing hidden' });
   const movesEl = h('div', { class: 'movelist' });
   const btn = (ic, label, fn, cls = '') => h('button', { class: 'btn tool ' + cls, onclick: fn, html: icon(ic, 'ti') + '<span>' + label + '</span>' });
-  const rivalBtn = h('button', { class: 'btn tool rival', onclick: () => rivalCard(), html: `<span>${medalHtml(master, 26)}</span><span>${master ? master.name.split(' ').pop() : spar ? 'Opening' : 'Bot'}</span>` });
+  const rivalBtn = human ? h('button', { class: 'btn tool', onclick: () => offerDraw(), html: icon('swords', 'ti') + '<span>Draw?</span>' }) : h('button', { class: 'btn tool rival', onclick: () => rivalCard(), html: `<span>${medalHtml(master, 26)}</span><span>${master ? master.name.split(' ').pop() : spar ? 'Opening' : 'Bot'}</span>` });
+  const turnBar = h('div', { class: 'turnbar people-bar' });
   const tools = h('div', { class: 'tools tools5' },
     btn('bulb', 'Hint', () => hint()), btn('eye', 'Threats', () => threat(), 'quiet'), btn('back', 'Take back', () => takeBack()), rivalBtn, btn('menu', 'Menu', () => menu()));
   const rv = (ic, fn, label) => h('button', { class: 'btn rv', 'aria-label': label, onclick: fn, html: icon(ic, 'ti') });
   const posEl = h('span', { class: 'pos' });
   const review = h('div', { class: 'review' }, rv('first', () => view(0), 'First move'), rv('prev', () => view((viewPly ?? g.moves.length) - 1), 'Previous move'), posEl, rv('next', () => view((viewPly ?? g.moves.length) + 1), 'Next move'), rv('last', () => view(null), 'Back to the game'));
-  root.append(capTop, boardRow, capBot, viewBar, top, coach, tools, review, movesEl);
+  root.append(...(human ? [turnBar] : []), capTop, boardRow, capBot, viewBar, top, coach, tools, review, movesEl);
 
   const board = BF.attach(new Board(boardEl, {
     orientation: me, coords: BF.inSquares, animate: set.animate, frame: false,
-    movable: () => (!busy && !over && viewPly == null && chess.turn() === me) ? me : null,
+    movable: () => (!busy && !over && viewPly == null && chess.turn() === me && !(remote && !g.started && MODE === 'online')) ? me : null,
     onMove: (f, t, p) => userMove(f + t + (p || '')),
     choosePromotion: (c) => choosePromo(c),
   }));
   ctx.onLeave(() => { token++; board.destroy(); });
 
-  function persist() { st.current = over ? null : g; save(); }
+  function persist() { if (MODE === 'online' || MODE === 'corr') { g.t = Date.now(); if (over && !g.over) g.over = 'done'; } else st.current = over ? null : g; save(); }
   function sanList() { const c = new Chess(g.startFen); const out = []; for (const u of g.moves) { const mv = uciToMove(c, u); out.push(mv ? mv.san : u); } return out; }
   const GLY = { w: { q: '♕', r: '♖', b: '♗', n: '♘', p: '♙' }, b: { q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' } }, PV = { q: 9, r: 5, b: 3, n: 3, p: 1 }, FULL = { q: 1, r: 2, b: 2, n: 2, p: 8 };
   // Pieces each side has won, in a tidy row: pawns, knights, bishops, rooks, queen
@@ -160,9 +180,12 @@ export function playView(root, ctx, params = {}) {
     for (const row of pos.board()) for (const pc of row) if (pc && pc.type !== 'k') cnt[pc.color][pc.type]++;
     const mat = c => Object.entries(cnt[c]).reduce((a, [t, n]) => a + PV[t] * n, 0); const d = mat(me) - mat(bot);
     const row = (who, color) => { const took = ['p', 'n', 'b', 'r', 'q'].map(t => [t, Math.max(0, FULL[t] - cnt[color][t])]).filter(([, n]) => n);
-      return `<span class="who">${who}</span><span class="row-p">${took.length ? took.map(([t, n]) => `<span class="grp">${GLY[color][t].repeat(n)}</span>`).join('') : '<span class="muted small">—</span>'}</span>`; };
-    capTop.innerHTML = row(master ? master.name.split(' ').pop() + ' took' : 'They took', me) + `<span class="adv">${d < 0 ? '+' + (-d) : ''}</span>`;
-    capBot.innerHTML = row('You took', bot) + `<span class="adv">${d > 0 ? '+' + d : d === 0 ? 'Even' : ''}</span>`;
+      const colors = { w: set.pieceColorW, b: set.pieceColorB };
+      return `<span class="who">${who}</span>` + (took.length ? `<span class="capstrip">${took.map(([t, n]) => `<span class="grp">${`<img src="${pieceImg(set.pieceSet || 'cburnett', color + t.toUpperCase(), colors)}" alt="">`.repeat(n)}</span>`).join('')}</span>` : '<span class="muted small">—</span>'); };
+    const topWho = human ? nameOf(bot) + ' took' : master ? master.name.split(' ').pop() + ' took' : 'They took', botWho = human ? nameOf(me) + ' took' : 'You took';
+    capTop.innerHTML = row(topWho, me) + `<span class="adv">${d < 0 ? '+' + (-d) : ''}</span>`;
+    capBot.innerHTML = row(botWho, bot) + `<span class="adv">${d > 0 ? '+' + d : d === 0 ? 'Even' : ''}</span>`;
+    if (human) drawTurn();
   }
   function lastMoveObj() { const hst = chess.history({ verbose: true }); const l = hst[hst.length - 1]; return l ? { from: l.from, to: l.to } : null; }
   function refresh(anim = false) {
@@ -181,8 +204,35 @@ export function playView(root, ctx, params = {}) {
     movesEl.scrollLeft = 1e6;
     posEl.textContent = g.moves.length ? `Move ${Math.ceil((viewPly ?? g.moves.length) / 2) || 0} of ${Math.ceil(g.moves.length / 2)}` : 'No moves yet';
   }
+  function drawTurn() {
+    const mine = chess.turn() === me; const st2 = MODE === 'online' ? net.liveStatus() : null;
+    turnBar.className = 'turnbar people-bar' + ((local || mine) && !over ? ' me' : '');
+    turnBar.innerHTML = local ? `<span>${nameOf(chess.turn())} · ${chess.turn() === 'w' ? 'White' : 'Black'} — your move</span><span class="muted">${nameOf(chess.turn() === 'w' ? 'b' : 'w')} next</span>`
+      : `<span>${MODE === 'online' ? `<span class="dot ${st2 === 'connected' ? '' : 'off'}"></span>` : ''}${over ? 'Game over' : mine ? 'Your move' : `Waiting for ${nameOf(bot)}…`}</span><span class="muted">${MODE === 'online' ? (st2 === 'connected' ? 'Live' : st2 === 'error' ? 'Offline' : 'Reconnecting…') : 'By text'}</span>`;
+    root.classList.toggle('turn-b', local && chess.turn() === 'b');
+  }
+  // Local games: after each move the other player becomes "me"
+  function swapSides() {
+    me = chess.turn(); bot = me === 'w' ? 'b' : 'w'; botName = nameOf(bot);
+    if (g.sit !== 'face') board.setOrientation(me); refresh(); drawTurn();
+  }
+  async function offerDraw() {
+    if (over) return;
+    if (MODE === 'online') { net.send({ t: 'draw?' }); toast(`Draw offered to ${nameOf(bot)}`); return; }
+    const v = await modal({ title: 'Agree a draw?', body: local ? 'Both players agree to call the game a draw.' : `Only if you and ${nameOf(bot)} agreed to a draw.`, buttons: [{ label: 'Yes, it’s a draw', value: 'y', cls: 'primary' }, { label: 'Keep playing', value: null }] });
+    if (v === 'y') { g.drawn = true; if (MODE === 'corr') g.over = 'draw'; checkOver(); if (MODE === 'corr') sendCorr(g, `We agreed a draw in our Royal Gambit game ♞`); }
+  }
+  // A move made by the other person (live or by text)
+  function applyRemote(uci, quiet = false) {
+    const fenB = chess.fen(); const mv = uciToMove(chess, uci); if (!mv) return false;
+    let ex = null; try { const tac = describeTactic(fenB, uci); ex = explainOpponentMove(fenB, uci, botName, botPoss, tac.text); const no = Math.floor((g.moves.length + (g.startFen.split(' ')[1] === 'b' ? 1 : 0)) / 2) + 1; ex.label = `${no}${bot === 'w' ? '.' : '…'}${mv.san}`; } catch (e) { }
+    g.moves.push(mv.from + mv.to + (mv.promotion || '')); g.info.push({ by: 'bot', ex }); persist();
+    if (!quiet) { sound(mv.captured ? 'capture' : chess.inCheck() ? 'check' : 'move'); refresh(true); setCoach(exHtml(ex, mv.san) + (chess.inCheck() ? ' <b>Check!</b>' : ''), 'info'); startTurn(); }
+    return true;
+  }
   function exHtml(ex, san) {
     if (!ex) return `${botName} played <b>${san}</b>.`;
+    if (human) return `<b class="k">${botName} played ${ex.label || ex.san}</b> — <span class="tag y">Why</span>${ex.why}.` + (ex.weakness ? ` <span class="tag w">Weak spot</span>${ex.weakness}${ex.plan ? ` → <b>plan:</b> ${ex.plan}` : ''}.` : '');
     return `<b class="k">${botName} played ${ex.label || ex.san}</b> — <span class="tag y">Why</span>${ex.why}.` +
       (ex.strength ? ` <span class="tag s">${master ? (botPoss === 'her' ? 'Her' : 'His') : 'Its'} strength</span>${ex.strength}.` : '') +
       (ex.weakness ? ` <span class="tag w">${master ? (botPoss === 'her' ? 'Her' : 'His') : 'Its'} weakness</span>${ex.weakness}${ex.plan ? ` → <b>your plan:</b> ${ex.plan}` : ''}.` : '');
@@ -226,7 +276,8 @@ export function playView(root, ctx, params = {}) {
 
   async function startTurn() {
     if (checkOver()) return;
-    if (chess.turn() === bot) return botTurn();
+    if (chess.turn() === bot) { if (remote) { busy = false; drawTurn(); return; } return botTurn(); }
+    if (human) drawTurn();
     hintStage = 0; const my = ++token; busy = false;
     const f0 = chess.fen(); pre = await ctx.engine.analyse(f0, { depth: COACH_DEPTH, multipv: 2 }); pre.fen = f0;
     if (my !== token) return;
@@ -236,7 +287,7 @@ export function playView(root, ctx, params = {}) {
       const t = new Chess(chess.fen()); const before = material(t, me); for (const u of top1.pv.slice(0, 5)) if (!uciToMove(t, u)) break;
       const gain = material(t, me) - before;
       if (top1.type === 'mate' && top1.score > 0 && top1.score <= 3) { setCoach(`<b>Chance!</b> There’s a checkmate here in ${top1.score}. Look at every check.`, 'chance'); return; }
-      if (gain >= 2 && pre.lines[1] && pre.lines[0].cp - pre.lines[1].cp > 120) { setCoach(`<b>Chance!</b> The computer just made a mistake. You can win material — look for checks, captures and threats.`, 'chance'); return; }
+      if (gain >= 2 && pre.lines[1] && pre.lines[0].cp - pre.lines[1].cp > 120) { setCoach(`<b>Chance!</b> ${human ? nameOf(bot) : 'The computer'} just made a mistake. You can win material — look for checks, captures and threats.`, 'chance'); return; }
     }
   }
 
@@ -245,7 +296,8 @@ export function playView(root, ctx, params = {}) {
     const fenBefore = chess.fen(); const mv = uciToMove(chess, uci); if (!mv) { busy = false; return; } lastUserMoveAt = Date.now();
     sound(mv.captured ? 'capture' : chess.inCheck() ? 'check' : 'move');
     g.moves.push(mv.from + mv.to + (mv.promotion || '')); refresh();
-    if (chess.isGameOver()) { g.info.push({ by: 'me', cls: chess.isCheckmate() ? 'best' : 'ok', drop: 0, fen: fenBefore, uci }); persist(); checkOver(); return; }
+    if (chess.isGameOver()) { g.info.push({ by: 'me', cls: chess.isCheckmate() ? 'best' : 'ok', drop: 0, fen: fenBefore, uci }); persist(); sendMine(uci); checkOver(); return; }
+    if (local && !g.coachOn) { g.info.push({ by: 'me', fen: fenBefore, uci }); persist(); busy = false; swapSides(); setCoach(`${nameOf(chess.turn() === 'w' ? 'b' : 'w')} played <b>${mv.san}</b>.`); startTurn(); return; }
     setCoach('<span class="thinking">Coach is checking your move…</span>');
     if (!pre || pre.fen !== fenBefore) { pre = await ctx.engine.analyse(fenBefore, { depth: COACH_DEPTH, multipv: 2 }); pre.fen = fenBefore; }
     const post = await ctx.engine.analyse(chess.fen(), { depth: COACH_DEPTH });
@@ -283,6 +335,7 @@ export function playView(root, ctx, params = {}) {
     else if (cls === 'inaccuracy') setCoach(`<b>Inaccuracy.</b> Not terrible, but there was better. ${betterTxt ? 'Stronger was ' + betterTxt : ''}`, 'info');
     else setCoach(`<b>${LABEL[cls]}.</b> ${threatTxt} ${betterTxt ? '<br>Better was ' + betterTxt : ''}`, cls === 'blunder' ? 'bad' : 'warn');
     if (cls === 'mistake' || cls === 'blunder') { saveMistake(info); board.setArrows([bestLine && { from: bestLine.move.slice(0, 2), to: bestLine.move.slice(2, 4), color: 'good' }, post.lines[0] && { from: post.lines[0].move.slice(0, 2), to: post.lines[0].move.slice(2, 4), color: 'bad' }].filter(Boolean)); }
+    if (human) { sendMine(uci); if (checkOver()) return; if (local) { busy = false; swapSides(); appendCoach(`<div class="small" style="margin-top:4px"><b>${nameOf(me)}</b>, it’s your move.</div>`); startTurn(); } else { busy = false; drawTurn(); } return; }
     if (checkOver()) return;
     if (my !== token) return;
     botTurn(cls === 'best' || cls === 'ok' || cls === 'inaccuracy' ? 0 : 1500);
@@ -321,10 +374,21 @@ export function playView(root, ctx, params = {}) {
     save();
   }
 
+  function sendMine(uci) {
+    if (MODE === 'online') net.send({ t: 'move', uci, n: g.moves.length });
+    if (MODE === 'corr') { const c2 = new Chess(chess.fen()); const done = c2.isGameOver(); sendCorr(g, done ? `Our Royal Gambit game is over — tap to see the final position ♞` : `My move in our Royal Gambit game ♞ Your turn — tap to reply:`); }
+  }
   function checkOver() {
-    if (!chess.isGameOver() && !g.resigned) return false;
+    if (!chess.isGameOver() && !g.resigned && !g.drawn) return false;
     over = true; busy = true; persist();
     let result, msg;
+    if (human) {
+      if (g.resigned) { result = g.resigned === 'them' ? 'win' : 'loss'; msg = g.resigned === 'them' ? `${nameOf(bot)} resigned — you win! 🎉` : local ? `${nameOf(me)} resigned. ${nameOf(bot)} wins!` : 'You resigned.'; }
+      else if (g.drawn) { result = 'draw'; msg = 'Draw agreed.'; }
+      else if (chess.isCheckmate()) { const winner = chess.turn() === 'w' ? 'b' : 'w'; result = winner === me ? 'win' : 'loss'; msg = local ? `Checkmate — ${nameOf(winner)} wins! 🎉` : result === 'win' ? 'Checkmate — you won! 🎉' : `Checkmate. ${nameOf(bot)} won this one.`; if (local) result = 'win'; }
+      else { result = 'draw'; msg = chess.isStalemate() ? 'Stalemate — it’s a draw.' : 'Draw.'; }
+      sound(result === 'win' ? 'good' : 'end'); finishPeople(result, msg); return true;
+    }
     if (g.resigned) { result = 'loss'; msg = 'You resigned.'; }
     else if (chess.isCheckmate()) { result = chess.turn() === me ? 'loss' : 'win'; msg = result === 'win' ? 'Checkmate — you won! 🎉' : `Checkmate. ${master ? master.name : 'The computer'} won this one.`; }
     else { result = 'draw'; msg = chess.isStalemate() ? 'Stalemate — it’s a draw.' : chess.isThreefoldRepetition() ? 'Draw by repetition.' : chess.isInsufficientMaterial() ? 'Draw — not enough material to checkmate.' : 'Draw.'; }
@@ -333,6 +397,17 @@ export function playView(root, ctx, params = {}) {
     return true;
   }
 
+  // Games between people: no rating change, but the game goes into your history for review
+  function finishPeople(result, msg) {
+    const mine = g.info.filter(i => i.by === 'me' && i.drop != null);
+    const acc = mine.length ? Math.round(mine.reduce((a, i) => a + Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * i.drop) - 3.1669)), 0) / mine.length) : 0;
+    if (!g.recorded) { g.recorded = 1; st.games.push({ t: Date.now(), result, color: me, level: null, mode: MODE, opp: local ? `${nameOf('w')} vs ${nameOf('b')}` : nameOf(bot), accuracy: acc, blunders: mine.filter(i => i.cls === 'blunder').length, mistakes: mine.filter(i => i.cls === 'mistake').length, moves: g.moves.length, moveList: g.moves, startFen: g.startFen, info: g.info.map(i => ({ by: i.by, cls: i.cls, fen: i.fen, uci: i.uci, best: i.best, bestPv: i.bestPv, why: i.why, better: i.better, drop: i.drop, ex: i.ex })) }); if (st.games.length > 100) st.games.shift(); }
+    if (MODE === 'local') st.current = null; save(); drawTurn();
+    const stage = h('div', { class: 'knight-stage' }); const knight = result === 'win' ? knightVideo(stage, 'loop') : null;
+    modal({ title: msg, body: h('div', {}, knight ? stage : null, h('p', { class: 'muted small' }, `${Math.ceil(g.moves.length / 2)} moves. Games with friends don’t change your rating.`)),
+      buttons: [{ label: '🔍 Review game', value: 'review', cls: 'primary' }, { label: 'Look back at the moves', value: 'look' }, local ? { label: '⇅ Rematch (swap colors)', value: 'again' } : { label: 'Play a Friend', value: 'friend' }, { label: 'Home', value: 'home' }] })
+      .then(v => { if (knight) knight.stop(); if (v === 'review') ctx.go('review', { index: st.games.length - 1 }); else if (v === 'look') view(Math.max(0, g.moves.length - 1)); else if (v === 'again') ctx.go('play-game', { local: 1, names: { w: g.names.b, b: g.names.w }, sit: g.sit, coach: g.coachOn, net: g.net }); else if (v === 'friend') ctx.go('friend'); else if (v === 'home') ctx.go('home'); });
+  }
   function finishGame(result, msg) {
     const mine = g.info.filter(i => i.by === 'me' && i.drop != null);
     const acc = mine.length ? Math.round(mine.reduce((a, i) => a + Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * i.drop) - 3.1669)), 0) / mine.length) : 0;
@@ -407,6 +482,8 @@ export function playView(root, ctx, params = {}) {
       return;
     }
     if (viewPly != null) view(null);
+    if (remote) { toast('Take back isn’t available in games with a friend on another phone.'); return; }
+    if (local) { if (!g.moves.length || over) return; token++; chess.undo(); g.moves.pop(); g.info.pop(); busy = false; persist(); swapSides(); setCoach(`Move taken back. ${nameOf(me)}, it’s your move.`); startTurn(); return; }
     token++;
     let n = chess.turn() === me ? 2 : 1; if (g.moves.length < n) n = g.moves.length;
     for (let i = 0; i < n; i++) { chess.undo(); g.moves.pop(); g.info.pop(); }
@@ -415,15 +492,16 @@ export function playView(root, ctx, params = {}) {
   }
   async function menu() {
     const cm = set.coordsMode || 'edge';
-    const v = await modal({ title: 'Game menu', body: '', buttons: [{ label: '🎨 Board & pieces', value: 'look' }, { label: `🔤 Coordinates: ${cm === 'edge' ? 'around the board' : cm === 'in' ? 'on the squares' : 'off'}`, value: 'coords' }, { label: '🔄 Flip board', value: 'flip' }, { label: set.sound ? '🔊 Sound: On' : '🔈 Sound: Off', value: 'sound' }, { label: set.vibrate ? '📳 Vibration: On' : '📴 Vibration: Off', value: 'vib' }, { label: set.evalBar ? 'Hide eval bar' : 'Show eval bar', value: 'eval' }, { label: '↩️ Take back', value: 'takeback' }, { label: '🏳️ Resign', value: 'resign' }, { label: 'Close', value: null }] });
+    const v = await modal({ title: 'Game menu', body: '', buttons: [{ label: '🎨 Board & pieces', value: 'look' }, { label: `🔤 Coordinates: ${cm === 'edge' ? 'around the board' : cm === 'in' ? 'on the squares' : 'off'}`, value: 'coords' }, { label: '🔄 Flip board', value: 'flip' }, { label: set.sound ? '🔊 Sound: On' : '🔈 Sound: Off', value: 'sound' }, { label: set.vibrate ? '📳 Vibration: On' : '📴 Vibration: Off', value: 'vib' }, { label: set.evalBar ? 'Hide eval bar' : 'Show eval bar', value: 'eval' }, ...(MODE === 'corr' ? [{ label: '📨 Send the game link again', value: 'resend' }] : []), ...(remote ? [] : [{ label: '↩️ Take back', value: 'takeback' }]), { label: '🏳️ Resign', value: 'resign' }, { label: 'Close', value: null }] });
     if (v === 'sound') { set.sound = !set.sound; save(); toast(set.sound ? 'Sounds on' : 'Sounds off'); }
     if (v === 'vib') { set.vibrate = !set.vibrate; save(); toast(set.vibrate ? (navigator.vibrate ? 'Vibration on' : 'Vibration on (works on Android only)') : 'Vibration off'); }
     if (v === 'flip') board.flip();
     if (v === 'look') lookSheet(ctx, { master: g.master });
     if (v === 'coords') { set.coordsMode = cm === 'edge' ? 'in' : cm === 'in' ? 'off' : 'edge'; save(); toast('Coordinates: ' + (set.coordsMode === 'edge' ? 'around the board' : set.coordsMode === 'in' ? 'on the squares' : 'off')); persist(); ctx.go('play-game', { resume: true }); }
     if (v === 'takeback') takeBack();
+    if (v === 'resend') sendCorr(g, chess.turn() === me ? `Our Royal Gambit game ♞ (it’s my move):` : `My move in our Royal Gambit game ♞ Your turn — tap to reply:`);
     if (v === 'eval') { set.evalBar = !set.evalBar; save(); evalBar.classList.toggle('hidden', !set.evalBar); }
-    if (v === 'resign' && !over) { g.resigned = true; token++; checkOver(); }
+    if (v === 'resign' && !over) { g.resigned = local ? 'me' : 'me'; token++; if (MODE === 'online') net.send({ t: 'resign' }); if (MODE === 'corr') g.over = 'resign'; checkOver(); if (MODE === 'corr') sendCorr(g, `I resigned our Royal Gambit game — well played! ♞`); }
   }
   function choosePromo(c) {
     return modal({ title: 'Promote to…', body: '', buttons: [['q', 'Queen'], ['r', 'Rook'], ['b', 'Bishop'], ['n', 'Knight']].map(([v, l]) => ({ label: l, value: v })) });
@@ -432,9 +510,39 @@ export function playView(root, ctx, params = {}) {
   refresh();
   if (spar && !g.moves.length) pendingOpeningNote = `<b>Opening sparring: ${spar.name}.</b> ${spar.rec} <span class="muted">Tap the Opening button for your answer.</span>`;
   if (pendingOpeningNote && chess.turn() === me) { setCoach(pendingOpeningNote, 'chance'); pendingOpeningNote = null; }
+  else if (human && !g.moves.length) setCoach(local ? `${nameOf('w')} has White and moves first. Pass the phone after each move.` : chess.turn() === me ? `You have White against ${nameOf(bot)}. Make your first move!` : `You have Black. ${nameOf(bot)} moves first.`);
+  else if (human && g.info.length && g.info[g.info.length - 1].by !== 'me' && chess.turn() === me) {
+    // Explain the friend's latest move (by text links arrive without explanations)
+    const n = g.moves.length; const c0 = fenAtPly(n - 1); const u = g.moves[n - 1]; let ex = g.info[n - 1] && g.info[n - 1].ex;
+    if (!ex) { try { const tac = describeTactic(c0.fen(), u); ex = explainOpponentMove(c0.fen(), u, botName, botPoss, tac.text); const ply = n - 1 + (g.startFen.split(' ')[1] === 'b' ? 1 : 0); ex.label = `${Math.floor(ply / 2) + 1}${ply % 2 ? '…' : '.'}${ex.san}`; g.info[n - 1] = { by: 'bot', ex }; persist(); } catch (e) { } }
+    if (ex) setCoach(exHtml(ex, ex.san), 'info');
+  }
   else if (!g.moves.length && me === 'b') setCoach('You have Black. The computer moves first.');
   else if (!g.moves.length && g.startFen === new Chess().fen()) setCoach('You have White. Make your first move! (Tip: e4 or d4 take the center.)');
   else if (!g.moves.length) setCoach(`Your move${g.title ? ` — continue the ${g.title}` : ''}.`);
+  if (g.info) g.info.forEach((x, i) => { if (x && x.by === '?') x.by = ((i + (g.startFen.split(' ')[1] === 'b' ? 1 : 0)) % 2 === 0 ? 'w' : 'b') === g.color ? 'me' : 'bot'; });
+  if (human) drawTurn();
+  if (MODE === 'corr' && g.over && !g.recorded) { if (g.over === 'draw') g.drawn = true; else if (g.over === 'resign' && !g.resigned) g.resigned = 'them'; }
+  if (MODE === 'corr' && g.recorded) { over = true; busy = true; }
+  if (MODE === 'online') {
+    // Live: messages from the other phone
+    net.on('status', () => drawTurn());
+    net.on('open', () => { net.send({ t: 'sync', n: g.moves.length }); drawTurn(); });
+    net.on('data', d => {
+      if (!d || !d.t) return;
+      if (d.t === 'move') { if (d.n === g.moves.length + 1 && chess.turn() === bot) applyRemote(d.uci); else if (d.n > g.moves.length + 1) net.send({ t: 'sync', n: g.moves.length }); }
+      else if (d.t === 'sync') { if (g.moves.length > d.n) net.send({ t: 'state', g: { moves: g.moves } }); }
+      else if (d.t === 'state' && d.g && d.g.moves && d.g.moves.length > g.moves.length && d.g.moves.slice(0, g.moves.length).join() === g.moves.join()) { const add = d.g.moves.slice(g.moves.length); add.forEach((u, i) => applyRemote(u, i < add.length - 1)); }
+      else if (d.t === 'hello' && st.online.role === 'host') { g.names[bot] = d.name || g.names[bot]; net.send({ t: 'state', g: { names: g.names, startFen: g.startFen, moves: g.moves, color: bot } }); drawTurn(); }
+      else if (d.t === 'resign' && !over) { g.resigned = 'them'; checkOver(); }
+      else if (d.t === 'draw?' && !over) modal({ title: `${nameOf(bot)} offers a draw`, body: 'Accept the draw?', buttons: [{ label: 'Accept', value: 'y', cls: 'primary' }, { label: 'Keep playing', value: null }] }).then(v => { if (v === 'y') { net.send({ t: 'draw-yes' }); g.drawn = true; checkOver(); } else net.send({ t: 'draw-no' }); });
+      else if (d.t === 'draw-yes' && !over) { g.drawn = true; checkOver(); }
+      else if (d.t === 'draw-no') toast(`${nameOf(bot)} wants to play on.`);
+    });
+    ctx.onLeave(() => net.off());
+    if (net.liveStatus() !== 'connected') (st.online.role === 'host' ? net.host(st.online.code) : net.join(st.online.code)).catch(() => drawTurn());
+    else net.send({ t: 'sync', n: g.moves.length });
+  }
   startTurn();
 }
 
